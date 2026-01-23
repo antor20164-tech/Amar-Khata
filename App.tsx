@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   Users, 
   Plus, 
@@ -16,7 +16,10 @@ import {
   Calendar,
   Lock,
   Settings,
-  ShieldCheck
+  ShieldCheck,
+  Download,
+  Upload,
+  Database
 } from 'lucide-react';
 import { Customer, Transaction, CustomerSummary } from './types';
 import { formatCurrency, formatDate, generateId } from './utils/formatters';
@@ -143,6 +146,9 @@ const App: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [securityPin, setSecurityPin] = useState('1234'); // Default PIN
   
+  // Refs
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
   // Modals
   const [showTransactionModal, setShowTransactionModal] = useState<'due' | 'payment' | null>(null);
   const [isVoiceLoading, setIsVoiceLoading] = useState(false);
@@ -287,6 +293,61 @@ const App: React.FC = () => {
     const now = new Date();
     now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
     return now.toISOString().slice(0, 16);
+  };
+
+  // Backup & Restore Functions
+  const handleBackup = () => {
+    const data = {
+      customers,
+      transactions,
+      securityPin,
+      backupDate: new Date().toISOString(),
+    };
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `amar_khata_backup_${new Date().toISOString().split('T')[0]}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleRestoreClick = () => {
+    setPinModal({
+      isOpen: true,
+      title: "ডাটা রিস্টোর করতে পিন দিন",
+      onConfirm: () => {
+        fileInputRef.current?.click();
+      }
+    });
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      try {
+        const data = JSON.parse(event.target?.result as string);
+        if (data.customers && data.transactions) {
+          if (confirm('রিস্টোর করলে বর্তমান সব তথ্য মুছে যাবে। আপনি কি নিশ্চিত?')) {
+            setCustomers(data.customers);
+            setTransactions(data.transactions);
+            if (data.securityPin) setSecurityPin(data.securityPin);
+            alert('ডাটা রিস্টোর সফল হয়েছে!');
+            setView('list');
+          }
+        } else {
+          alert('ভুল ফাইল ফরম্যাট। অনুগ্রহ করে সঠিক ব্যাকআপ ফাইল নির্বাচন করুন।');
+        }
+      } catch (err) {
+        alert('ফাইলটি পড়া সম্ভব হয়নি।');
+      }
+    };
+    reader.readAsText(file);
+    // Reset input so the same file can be picked again if needed
+    e.target.value = '';
   };
 
   return (
@@ -514,17 +575,18 @@ const App: React.FC = () => {
         )}
 
         {view === 'settings' && (
-          <div className="p-6 space-y-6 animate-fadeIn">
+          <div className="p-6 space-y-6 animate-fadeIn pb-32">
             <h2 className="text-2xl font-bold text-gray-800 flex items-center">
               <Settings className="mr-2" /> সেটিংস
             </h2>
             
+            {/* PIN Settings */}
             <div className="bg-white p-6 rounded-2xl shadow-sm space-y-4">
               <div className="flex items-center space-x-3 text-blue-700 mb-2">
                 <Lock size={20} />
                 <h3 className="font-bold">নিরাপত্তা (PIN)</h3>
               </div>
-              <p className="text-sm text-gray-500">আপনার তথ্য মুছার আগে এই পিনটি প্রয়োজন হবে। ডিফল্ট পিন: <span className="font-bold text-blue-600">1234</span></p>
+              <p className="text-sm text-gray-500">আপনার তথ্য মুছার আগে এই পিনটি প্রয়োজন হবে। ডিফল্ট পিন: <span className="font-bold text-blue-600">{securityPin === '1234' ? '1234' : 'সক্রিয়'}</span></p>
               
               <form onSubmit={(e: any) => {
                 e.preventDefault();
@@ -532,7 +594,7 @@ const App: React.FC = () => {
                 if (newPin.length === 4) {
                   setSecurityPin(newPin);
                   alert('পিন সফলভাবে পরিবর্তন করা হয়েছে!');
-                  setView('list');
+                  e.target.reset();
                 } else {
                   alert('পিন অবশ্যই ৪ সংখ্যার হতে হবে');
                 }
@@ -549,6 +611,39 @@ const App: React.FC = () => {
                   পিন পরিবর্তন করুন
                 </button>
               </form>
+            </div>
+
+            {/* Backup & Restore Settings */}
+            <div className="bg-white p-6 rounded-2xl shadow-sm space-y-4">
+              <div className="flex items-center space-x-3 text-blue-700 mb-2">
+                <Database size={20} />
+                <h3 className="font-bold">ডাটা ব্যাকআপ ও রিস্টোর</h3>
+              </div>
+              <p className="text-sm text-gray-500">আপনার ডাটা ফাইল হিসেবে ডাউনলোড করে নিরাপদ জায়গায় রাখুন। পরে রিস্টোর করতে পারবেন।</p>
+              
+              <div className="grid grid-cols-2 gap-4">
+                <button 
+                  onClick={handleBackup}
+                  className="flex flex-col items-center justify-center p-4 bg-blue-50 rounded-xl border-2 border-dashed border-blue-200 text-blue-700 hover:bg-blue-100 transition-colors"
+                >
+                  <Download className="mb-2" size={24} />
+                  <span className="text-xs font-bold">ব্যাকআপ ডাউনলোড</span>
+                </button>
+                <button 
+                  onClick={handleRestoreClick}
+                  className="flex flex-col items-center justify-center p-4 bg-orange-50 rounded-xl border-2 border-dashed border-orange-200 text-orange-700 hover:bg-orange-100 transition-colors"
+                >
+                  <Upload className="mb-2" size={24} />
+                  <span className="text-xs font-bold">রিস্টোর করুন</span>
+                </button>
+              </div>
+              <input 
+                type="file" 
+                ref={fileInputRef} 
+                onChange={handleFileChange} 
+                className="hidden" 
+                accept=".json"
+              />
             </div>
 
             <div className="bg-white p-6 rounded-2xl shadow-sm text-center">
