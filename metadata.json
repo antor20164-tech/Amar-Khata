@@ -1,0 +1,7 @@
+{
+  "name": "Amar Khata",
+  "description": "A professional Bangladeshi customer accounting (Khata) app for small businesses. Manage dues, payments, and generate PDF reports in Bangla.",
+  "requestFramePermissions": [
+    "microphone"
+  ]
+}
