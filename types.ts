@@ -23,3 +23,10 @@ export interface CustomerSummary extends Customer {
   totalPayment: number;
   balance: number;
 }
+
+export interface BusinessProfile {
+  shopName: string;
+  ownerName: string;
+  phone: string;
+  address: string;
+}
