@@ -1,10 +1,21 @@
 
 import { GoogleGenAI, Type } from "@google/genai";
 
-// Initialize with process.env.API_KEY directly as per guidelines
-const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+/**
+ * Initialize the Gemini AI client using the provided environment variable.
+ * We use a factory pattern to ensure it always uses the most up-to-date key
+ * and doesn't crash if process.env is briefly unavailable.
+ */
+const getAiClient = () => {
+  const apiKey = process.env.API_KEY || '';
+  if (!apiKey) {
+    console.warn("Gemini API Key is missing. AI features will not function.");
+  }
+  return new GoogleGenAI({ apiKey });
+};
 
 export const parseVoiceInput = async (text: string) => {
+  const ai = getAiClient();
   const response = await ai.models.generateContent({
     model: 'gemini-3-flash-preview',
     contents: `Parse the following Bangla text into a financial transaction. 
@@ -28,7 +39,6 @@ export const parseVoiceInput = async (text: string) => {
     },
   });
 
-  // Fix: Ensure text is defined and trimmed before parsing JSON
   const jsonStr = response.text?.trim();
   if (!jsonStr) {
     throw new Error('AI returned an empty response');
@@ -37,6 +47,7 @@ export const parseVoiceInput = async (text: string) => {
 };
 
 export const getCustomerSummaryAI = async (customerName: string, transactions: any[]) => {
+  const ai = getAiClient();
   const history = transactions.map(t => `${t.type === 'due' ? 'বাকি' : 'জমা'}: ${t.amount} (${t.description})`).join(', ');
   
   const response = await ai.models.generateContent({
@@ -48,6 +59,5 @@ export const getCustomerSummaryAI = async (customerName: string, transactions: a
     }
   });
 
-  // Fix: Use the .text property safely with a fallback
   return response.text || "সারাংশ পাওয়া যায়নি।";
 };
