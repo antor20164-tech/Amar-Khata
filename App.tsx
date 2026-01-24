@@ -12,16 +12,17 @@ import {
   X,
   Phone,
   Home,
-  Calendar,
-  Lock,
   Settings,
-  ShieldCheck,
   Download,
   Upload,
-  Database,
   Store,
   Printer,
-  Share2
+  Share2,
+  Copy,
+  CheckCircle2,
+  AlertCircle,
+  // Fix: Added Database icon to the imports from lucide-react
+  Database
 } from 'lucide-react';
 import { Customer, Transaction, CustomerSummary, BusinessProfile } from './types';
 import { formatCurrency, formatDate, generateId } from './utils/formatters';
@@ -29,7 +30,31 @@ import { parseVoiceInput, getCustomerSummaryAI } from './services/geminiService'
 import { jsPDF } from 'jspdf';
 import html2canvas from 'html2canvas';
 
-// UI Components
+const APP_VERSION = "1.2.0";
+
+// --- UI Components ---
+
+interface ToastProps {
+  message: string;
+  type: 'success' | 'error';
+  onClose: () => void;
+}
+
+const Toast: React.FC<ToastProps> = ({ message, type, onClose }) => {
+  useEffect(() => {
+    const timer = setTimeout(onClose, 3000);
+    return () => clearTimeout(timer);
+  }, [onClose]);
+
+  return (
+    <div className={`fixed top-20 left-1/2 -translate-x-1/2 px-6 py-3 rounded-full shadow-2xl z-[300] flex items-center gap-2 animate-bounce
+      ${type === 'success' ? 'bg-green-600 text-white' : 'bg-red-600 text-white'}`}>
+      {type === 'success' ? <CheckCircle2 size={18} /> : <AlertCircle size={18} />}
+      <span className="font-bold text-sm">{message}</span>
+    </div>
+  );
+};
+
 interface TransactionRowProps {
   transaction: Transaction;
   onDelete: (id: string) => void;
@@ -64,7 +89,6 @@ const TransactionRow: React.FC<TransactionRowProps> = ({ transaction, onDelete }
   </div>
 );
 
-// Pin Modal Component
 interface PinModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -101,14 +125,16 @@ const PinModal: React.FC<PinModalProps> = ({ isOpen, onClose, onSuccess, savedPi
 
   return (
     <div className="fixed inset-0 bg-black/80 z-[100] flex items-center justify-center p-6 animate-fadeIn no-print">
-      <div className={`bg-white w-full max-w-xs rounded-3xl p-6 text-center shadow-2xl transition-transform ${error ? 'animate-bounce' : ''}`}>
-        <div className="flex justify-end -mt-2 -mr-2">
-          <button onClick={onClose} className="p-2 text-gray-400"><X size={20} /></button>
+      <div className={`bg-white w-full max-w-xs rounded-[40px] p-8 text-center shadow-2xl transition-transform ${error ? 'animate-bounce' : ''}`}>
+        <div className="flex justify-end -mt-4 -mr-4">
+          <button onClick={onClose} className="p-2 text-gray-400"><X size={24} /></button>
         </div>
-        <Lock className="mx-auto text-blue-600 mb-4" size={40} />
+        <div className="w-16 h-16 bg-blue-100 rounded-full flex items-center justify-center mx-auto mb-4">
+           <CheckCircle2 className="text-blue-600" size={32} />
+        </div>
         <h3 className="text-lg font-bold text-gray-800 mb-2">{title}</h3>
         
-        <div className="flex justify-center space-x-4 my-6">
+        <div className="flex justify-center space-x-4 my-8">
           {[0, 1, 2, 3].map(i => (
             <div 
               key={i} 
@@ -119,7 +145,7 @@ const PinModal: React.FC<PinModalProps> = ({ isOpen, onClose, onSuccess, savedPi
 
         {error && <p className="text-red-500 text-sm font-bold mb-4">পিন সঠিক নয়!</p>}
 
-        <div className="grid grid-cols-3 gap-4 mt-4">
+        <div className="grid grid-cols-3 gap-4">
           {['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'delete'].map((key, i) => (
             <button
               key={i}
@@ -156,6 +182,10 @@ const App: React.FC = () => {
     address: ''
   });
   
+  // UI Helpers
+  const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
+  const showToast = (message: string, type: 'success' | 'error' = 'success') => setToast({ message, type });
+
   // Refs
   const fileInputRef = useRef<HTMLInputElement>(null);
   const pdfCaptureRef = useRef<HTMLDivElement>(null);
@@ -170,24 +200,37 @@ const App: React.FC = () => {
     onConfirm: () => {} 
   });
 
-  // Persistence
+  // Persistence with Versioning
   useEffect(() => {
-    const savedCustomers = localStorage.getItem('khata_customers');
-    const savedTransactions = localStorage.getItem('khata_transactions');
-    const savedPin = localStorage.getItem('khata_pin');
-    const savedProfile = localStorage.getItem('khata_profile');
-    
-    if (savedCustomers) setCustomers(JSON.parse(savedCustomers));
-    if (savedTransactions) setTransactions(JSON.parse(savedTransactions));
-    if (savedPin) setSecurityPin(savedPin);
-    if (savedProfile) setBusinessProfile(JSON.parse(savedProfile));
+    try {
+      const savedCustomers = localStorage.getItem('khata_customers');
+      const savedTransactions = localStorage.getItem('khata_transactions');
+      const savedPin = localStorage.getItem('khata_pin');
+      const savedProfile = localStorage.getItem('khata_profile');
+      
+      // We load but don't overwrite if data is missing, we merge or set defaults
+      if (savedCustomers) setCustomers(JSON.parse(savedCustomers));
+      if (savedTransactions) setTransactions(JSON.parse(savedTransactions));
+      if (savedPin) setSecurityPin(savedPin);
+      if (savedProfile) {
+        const profile = JSON.parse(savedProfile);
+        setBusinessProfile(prev => ({ ...prev, ...profile }));
+      }
+      
+      console.log(`Amar Khata ${APP_VERSION} initialized. Data loaded successfully.`);
+    } catch (e) {
+      console.error("Critical error loading local storage", e);
+      showToast("ডাটা লোড করতে সমস্যা হয়েছে", "error");
+    }
   }, []);
 
   useEffect(() => {
+    // Persistent auto-save
     localStorage.setItem('khata_customers', JSON.stringify(customers));
     localStorage.setItem('khata_transactions', JSON.stringify(transactions));
     localStorage.setItem('khata_pin', securityPin);
     localStorage.setItem('khata_profile', JSON.stringify(businessProfile));
+    localStorage.setItem('khata_db_version', APP_VERSION);
   }, [customers, transactions, securityPin, businessProfile]);
 
   // Derived Data
@@ -232,6 +275,7 @@ const App: React.FC = () => {
       createdAt: new Date().toISOString(),
     };
     setCustomers([...customers, newCustomer]);
+    showToast("কাস্টমার যোগ করা হয়েছে");
     setView('list');
   };
 
@@ -246,6 +290,7 @@ const App: React.FC = () => {
       date: date || new Date().toISOString(),
     };
     setTransactions([...transactions, newTransaction]);
+    showToast("লেনদেন সংরক্ষণ করা হয়েছে");
     setShowTransactionModal(null);
   };
 
@@ -256,6 +301,7 @@ const App: React.FC = () => {
       onConfirm: () => {
         setCustomers(customers.filter(c => c.id !== id));
         setTransactions(transactions.filter(t => t.customerId !== id));
+        showToast("কাস্টমার মুছে ফেলা হয়েছে");
         setView('list');
       }
     });
@@ -267,6 +313,7 @@ const App: React.FC = () => {
       title: "লেনদেন মুছতে পিন দিন",
       onConfirm: () => {
         setTransactions(transactions.filter(t => t.id !== id));
+        showToast("লেনদেন মোছা হয়েছে");
       }
     });
   };
@@ -280,6 +327,12 @@ const App: React.FC = () => {
     } catch (err) {
       setAiSummary("তথ্য সংগ্রহ করা সম্ভব হয়নি।");
     }
+  };
+
+  const handleCopySummary = () => {
+    if (!aiSummary) return;
+    navigator.clipboard.writeText(aiSummary);
+    showToast("সারাংশ কপি করা হয়েছে");
   };
 
   const handleVoiceInput = () => {
@@ -296,7 +349,7 @@ const App: React.FC = () => {
           addTransaction(result.type, result.amount, result.description + " (কণ্ঠ দ্বারা)", new Date().toISOString());
         }
       } catch (e) {
-        alert("কণ্ঠ বুঝতে সমস্যা হয়েছে");
+        showToast("কণ্ঠ বুঝতে সমস্যা হয়েছে", "error");
       } finally {
         setIsVoiceLoading(false);
       }
@@ -348,18 +401,25 @@ const App: React.FC = () => {
         link.href = url;
         link.download = fileName;
         link.click();
-        alert('আপনার ব্রাউজারে শেয়ারিং সুবিধা নেই। ফাইলটি ডাউনলোড করা হয়েছে।');
+        showToast("শেয়ারিং নেই, ডাউনলোড করা হয়েছে");
       }
     } catch (error) {
       console.error('PDF Sharing failed:', error);
-      alert('রিপোর্ট তৈরিতে সমস্যা হয়েছে।');
+      showToast("রিপোর্ট তৈরিতে সমস্যা হয়েছে", "error");
     } finally {
       setIsSharing(false);
     }
   };
 
   const handleBackup = () => {
-    const data = { customers, transactions, securityPin, businessProfile, backupDate: new Date().toISOString() };
+    const data = { 
+      customers, 
+      transactions, 
+      securityPin, 
+      businessProfile, 
+      backupDate: new Date().toISOString(),
+      version: APP_VERSION 
+    };
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -367,6 +427,7 @@ const App: React.FC = () => {
     link.download = `amar_khata_backup_${new Date().toISOString().split('T')[0]}.json`;
     link.click();
     URL.revokeObjectURL(url);
+    showToast("ব্যাকআপ ডাউনলোড শুরু হয়েছে");
   };
 
   const handleRestoreClick = () => {
@@ -386,11 +447,11 @@ const App: React.FC = () => {
             setTransactions(data.transactions);
             if (data.securityPin) setSecurityPin(data.securityPin);
             if (data.businessProfile) setBusinessProfile(data.businessProfile);
-            alert('ডাটা রিস্টোর সফল হয়েছে!');
+            showToast('ডাটা রিস্টোর সফল হয়েছে!');
             setView('list');
           }
         }
-      } catch (err) { alert('ফাইলটি পড়া সম্ভব হয়নি।'); }
+      } catch (err) { showToast('ফাইলটি পড়া সম্ভব হয়নি।', 'error'); }
     };
     reader.readAsText(file);
     e.target.value = '';
@@ -477,8 +538,10 @@ const App: React.FC = () => {
   };
 
   return (
-    <div className="max-w-md mx-auto min-h-screen bg-gray-100 flex flex-col relative overflow-x-hidden">
+    <div className="max-w-md mx-auto min-h-screen bg-gray-50 flex flex-col relative overflow-x-hidden border-x shadow-2xl">
       
+      {toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
+
       {/* Hidden PDF/Print Area */}
       <div id="pdf-capture-area" ref={pdfCaptureRef} className="no-print invisible fixed -left-[9999px]">
         {activeCustomer && <ReportTemplate customer={activeCustomer} />}
@@ -493,15 +556,18 @@ const App: React.FC = () => {
       <div className={`flex flex-col flex-1 no-print ${isSharing ? 'pointer-events-none grayscale opacity-50' : ''}`}>
         
         {/* Persistent Header */}
-        <header className="bg-blue-700 text-white p-4 sticky top-0 z-[100] shadow-md flex justify-between items-center">
-          <h1 className="text-lg font-bold truncate max-w-[200px]">{businessProfile.shopName}</h1>
+        <header className="bg-blue-700 text-white p-5 sticky top-0 z-[100] shadow-lg flex justify-between items-center rounded-b-[2rem]">
+          <div className="flex flex-col">
+            <h1 className="text-lg font-black tracking-tight truncate max-w-[200px]">{businessProfile.shopName}</h1>
+            <span className="text-[10px] opacity-60 font-bold uppercase tracking-widest">ডিজিটাল খাতা</span>
+          </div>
           <div className="flex items-center gap-1">
             {view !== 'list' && (
-              <button onClick={() => setView('list')} className="p-2 hover:bg-blue-600 rounded-full transition-colors">
+              <button onClick={() => setView('list')} className="p-2.5 bg-white/10 hover:bg-white/20 rounded-2xl transition-all">
                 <Home size={22} />
               </button>
             )}
-            <button onClick={() => setView('settings')} className="p-2 hover:bg-blue-600 rounded-full transition-colors">
+            <button onClick={() => setView('settings')} className="p-2.5 bg-white/10 hover:bg-white/20 rounded-2xl transition-all ml-1">
               <Settings size={22} />
             </button>
           </div>
@@ -510,47 +576,52 @@ const App: React.FC = () => {
         {/* Views */}
         <main className="flex-1 overflow-y-auto pb-32">
           {view === 'list' && (
-            <div className="p-4 space-y-4 animate-fadeIn">
-              <div className="grid grid-cols-2 gap-3">
-                <div className="bg-white p-4 rounded-2xl shadow-sm border-b-4 border-red-500">
-                  <p className="text-[10px] text-gray-400 font-bold uppercase mb-1">মোট পাওনা</p>
-                  <p className="text-lg font-bold text-red-600">{formatCurrency(customerSummaries.reduce((acc, c) => acc + (c.balance > 0 ? c.balance : 0), 0))}</p>
+            <div className="p-4 space-y-5 animate-fadeIn">
+              <div className="grid grid-cols-2 gap-4">
+                <div className="bg-white p-5 rounded-[2.5rem] shadow-sm border border-gray-100 flex flex-col justify-center">
+                  <p className="text-[10px] text-gray-400 font-black uppercase mb-1">মোট পাওনা</p>
+                  <p className="text-xl font-black text-red-600">{formatCurrency(customerSummaries.reduce((acc, c) => acc + (c.balance > 0 ? c.balance : 0), 0))}</p>
                 </div>
-                <div className="bg-white p-4 rounded-2xl shadow-sm border-b-4 border-blue-500">
-                  <p className="text-[10px] text-gray-400 font-bold uppercase mb-1">কাস্টমার</p>
-                  <p className="text-lg font-bold text-blue-700">{customers.length}</p>
+                <div className="bg-white p-5 rounded-[2.5rem] shadow-sm border border-gray-100 flex flex-col justify-center">
+                  <p className="text-[10px] text-gray-400 font-black uppercase mb-1">কাস্টমার</p>
+                  <p className="text-xl font-black text-blue-700">{customers.length} জন</p>
                 </div>
               </div>
               <div className="relative group">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 group-focus-within:text-blue-500 transition-colors" size={20} />
+                <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 group-focus-within:text-blue-500 transition-colors" size={22} />
                 <input 
                   type="text" 
                   placeholder="নাম বা মোবাইল দিয়ে খুঁজুন..." 
-                  className="w-full pl-10 pr-4 py-4 rounded-2xl bg-white shadow-sm border-none focus:ring-2 focus:ring-blue-500 transition-all outline-none"
+                  className="w-full pl-12 pr-6 py-5 rounded-[2.5rem] bg-white shadow-sm border-none focus:ring-4 focus:ring-blue-100 transition-all outline-none text-lg font-medium"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                 />
               </div>
-              <div className="space-y-2">
+              <div className="space-y-3">
                 {filteredCustomers.length === 0 ? (
-                  <div className="text-center py-20 text-gray-400">কোন কাস্টমার নেই।</div>
+                  <div className="text-center py-24 flex flex-col items-center gap-4 grayscale opacity-30">
+                    <Users size={64} />
+                    <p className="font-bold text-gray-500">কোন কাস্টমার নেই। নতুন যোগ করুন!</p>
+                  </div>
                 ) : (
                   filteredCustomers.map(customer => (
                     <div 
                       key={customer.id} 
                       onClick={() => { setSelectedCustomerId(customer.id); setView('detail'); }}
-                      className="bg-white p-4 rounded-2xl shadow-sm flex justify-between items-center active:bg-blue-50 transition-all cursor-pointer"
+                      className="bg-white p-5 rounded-[2rem] shadow-sm flex justify-between items-center active:scale-[0.98] transition-all cursor-pointer border border-transparent hover:border-blue-100"
                     >
-                      <div className="flex items-center space-x-3">
-                        <div className="w-10 h-10 bg-blue-100 text-blue-600 rounded-full flex items-center justify-center font-bold">{customer.name.charAt(0)}</div>
+                      <div className="flex items-center space-x-4">
+                        <div className="w-12 h-12 bg-blue-50 text-blue-600 rounded-[1.2rem] flex items-center justify-center font-black text-xl shadow-inner border border-blue-100">{customer.name.charAt(0)}</div>
                         <div>
-                          <h3 className="font-bold text-gray-800 text-sm">{customer.name}</h3>
-                          <p className="text-[10px] text-gray-400">{customer.phone}</p>
+                          <h3 className="font-black text-gray-800 text-base">{customer.name}</h3>
+                          <p className="text-xs text-gray-400 font-medium">{customer.phone}</p>
                         </div>
                       </div>
                       <div className="text-right">
-                        <p className={`font-bold ${customer.balance > 0 ? 'text-red-600' : 'text-green-600'}`}>৳{Math.abs(customer.balance)}</p>
-                        <p className="text-[8px] text-gray-400 font-bold uppercase">{customer.balance >= 0 ? 'বাকি' : 'জমা'}</p>
+                        <p className={`font-black text-lg ${customer.balance > 0 ? 'text-red-600' : 'text-green-600'}`}>৳{Math.abs(customer.balance)}</p>
+                        <p className={`text-[10px] font-black uppercase tracking-tighter ${customer.balance >= 0 ? 'text-red-400' : 'text-green-400'}`}>
+                          {customer.balance >= 0 ? 'পাবেন (Due)' : 'দিতে হবে'}
+                        </p>
                       </div>
                     </div>
                   ))
@@ -561,44 +632,59 @@ const App: React.FC = () => {
 
           {view === 'detail' && activeCustomer && (
             <div className="flex flex-col animate-fadeIn min-h-full">
-              <div className="bg-white p-4 border-b sticky top-0 z-40 shadow-sm">
-                <div className="flex justify-between items-start mb-4">
+              <div className="bg-white p-6 rounded-b-[3rem] sticky top-0 z-40 shadow-xl border-b border-gray-100">
+                <div className="flex justify-between items-start mb-6">
                   <div className="min-w-0 flex-1">
-                    <h2 className="text-xl font-bold text-gray-800 truncate">{activeCustomer.name}</h2>
-                    <p className="text-xs text-gray-500 flex items-center mt-1"><Phone size={12} className="mr-1"/> {activeCustomer.phone}</p>
+                    <h2 className="text-2xl font-black text-gray-800 truncate">{activeCustomer.name}</h2>
+                    <p className="text-sm text-gray-500 font-bold flex items-center mt-1"><Phone size={14} className="mr-1.5 text-blue-600"/> {activeCustomer.phone}</p>
                   </div>
-                  <div className="flex gap-1">
-                    <button onClick={handleSharePDF} disabled={isSharing} className="p-2 text-green-600 hover:bg-green-50 rounded-full transition-colors"><Share2 size={18} /></button>
-                    <button onClick={handleDownloadPDF} className="p-2 text-blue-600 hover:bg-blue-50 rounded-full transition-colors"><Printer size={18} /></button>
-                    <button onClick={() => handleSecureDeleteCustomer(activeCustomer.id)} className="p-2 text-red-500 hover:bg-red-50 rounded-full transition-colors"><Trash2 size={18} /></button>
+                  <div className="flex gap-2">
+                    <button onClick={handleSharePDF} disabled={isSharing} className="p-3 text-green-600 bg-green-50 hover:bg-green-100 rounded-2xl transition-all"><Share2 size={20} /></button>
+                    <button onClick={handleDownloadPDF} className="p-3 text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-2xl transition-all"><Printer size={20} /></button>
+                    <button onClick={() => handleSecureDeleteCustomer(activeCustomer.id)} className="p-3 text-red-500 bg-red-50 hover:bg-red-100 rounded-2xl transition-all"><Trash2 size={20} /></button>
                   </div>
                 </div>
-                <div className="grid grid-cols-3 gap-2">
-                  <div className="bg-gray-50 p-2 rounded-xl text-center">
-                    <p className="text-[8px] text-gray-400 font-bold uppercase">বাকি (+)</p>
-                    <p className="text-sm font-bold text-red-600">৳{activeCustomer.totalDue}</p>
+                <div className="grid grid-cols-3 gap-3">
+                  <div className="bg-red-50/50 p-3 rounded-2xl text-center border border-red-100">
+                    <p className="text-[10px] text-red-400 font-black uppercase mb-1">বাকি (+)</p>
+                    <p className="text-base font-black text-red-600">৳{activeCustomer.totalDue}</p>
                   </div>
-                  <div className="bg-gray-50 p-2 rounded-xl text-center">
-                    <p className="text-[8px] text-gray-400 font-bold uppercase">জমা (-)</p>
-                    <p className="text-sm font-bold text-green-600">৳{activeCustomer.totalPayment}</p>
+                  <div className="bg-green-50/50 p-3 rounded-2xl text-center border border-green-100">
+                    <p className="text-[10px] text-green-400 font-black uppercase mb-1">জমা (-)</p>
+                    <p className="text-base font-black text-green-600">৳{activeCustomer.totalPayment}</p>
                   </div>
-                  <div className="bg-blue-600 p-2 rounded-xl text-center text-white">
-                    <p className="text-[8px] opacity-80 font-bold uppercase">ব্যালেন্স</p>
-                    <p className="text-sm font-bold">৳{activeCustomer.balance}</p>
+                  <div className="bg-blue-600 p-3 rounded-2xl text-center text-white shadow-blue-200 shadow-lg">
+                    <p className="text-[10px] opacity-80 font-black uppercase mb-1">ব্যালেন্স</p>
+                    <p className="text-base font-black">৳{activeCustomer.balance}</p>
                   </div>
                 </div>
               </div>
 
               {/* AI Section */}
-              <div className="p-3 bg-yellow-50 border-b flex justify-between items-center text-xs">
-                <div className="flex-1 mr-2 text-yellow-800 italic">
-                  {aiSummary ? `"${aiSummary}"` : "স্মার্ট সারাংশ পেতে ডানদিকের বাটনটি চাপুন"}
+              <div className="mx-4 mt-4 p-4 bg-amber-50 rounded-3xl border border-amber-100 flex flex-col gap-3 shadow-sm">
+                <div className="flex justify-between items-center">
+                  <div className="flex items-center gap-2">
+                    <div className="w-8 h-8 bg-amber-200 rounded-full flex items-center justify-center">
+                      <FileText className="text-amber-700" size={16} />
+                    </div>
+                    <span className="text-xs font-black text-amber-800 uppercase tracking-wider">স্মার্ট সারাংশ</span>
+                  </div>
+                  {aiSummary && (
+                    <button onClick={handleCopySummary} className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-amber-200 rounded-full text-[10px] font-bold text-amber-800 hover:bg-amber-100 transition-all">
+                      <Copy size={12} /> কপি করুন
+                    </button>
+                  )}
                 </div>
-                <button onClick={generateSummary} className="px-3 py-1 bg-yellow-200 text-yellow-800 rounded-full font-bold shrink-0">তৈরি করুন</button>
+                <div className="text-sm text-amber-900 leading-relaxed font-medium min-h-[40px]">
+                  {aiSummary ? `"${aiSummary}"` : "এই কাস্টমারের লেনদেনের সারাংশ এবং পরামর্শ পেতে নিচের বাটনে চাপুন।"}
+                </div>
+                <button onClick={generateSummary} className="w-full py-3 bg-amber-600 text-white rounded-2xl font-black text-sm shadow-md shadow-amber-200 active:scale-95 transition-all">
+                  সারাংশ তৈরি করুন
+                </button>
               </div>
 
               {/* Transaction List Header */}
-              <div className="bg-gray-200 px-4 py-2 flex justify-between text-[8px] font-bold text-gray-500 uppercase">
+              <div className="px-6 py-4 flex justify-between text-[10px] font-black text-gray-400 uppercase tracking-widest mt-4">
                 <span className="flex-1">বিবরণ / তারিখ</span>
                 <div className="flex space-x-2 sm:space-x-4">
                   <span className="w-16 sm:w-20 text-right">বাকি (+)</span>
@@ -608,40 +694,45 @@ const App: React.FC = () => {
 
               <div className="bg-white flex-1 min-h-[400px]">
                 {(Number(activeCustomer.openingBalance) || 0) !== 0 && (
-                  <div className="p-4 border-b flex justify-between bg-gray-50/50 opacity-60 italic text-sm">
-                    <span>প্রারম্ভিক ব্যালেন্স</span>
-                    <span className="text-red-600 font-bold">৳{activeCustomer.openingBalance}</span>
+                  <div className="px-6 py-4 border-b flex justify-between bg-gray-50/50 italic text-sm text-gray-500">
+                    <span className="font-bold uppercase tracking-tighter">প্রারম্ভিক ব্যালেন্স</span>
+                    <span className="text-red-600 font-black">৳{activeCustomer.openingBalance}</span>
                   </div>
                 )}
                 {activeTransactions.map(t => (
                   <TransactionRow key={t.id} transaction={t} onDelete={handleSecureDeleteTransaction} />
                 ))}
-                {activeTransactions.length === 0 && <div className="p-20 text-center text-gray-300">কোন লেনদেন নেই</div>}
+                {activeTransactions.length === 0 && (
+                  <div className="p-20 text-center flex flex-col items-center gap-3 opacity-20 grayscale">
+                    <Database size={48} />
+                    <p className="font-black text-gray-800">কোন লেনদেন নেই</p>
+                  </div>
+                )}
               </div>
 
               {/* Sticky Transaction Action Bar */}
-              <div className="fixed bottom-0 left-0 right-0 p-4 bg-white/95 backdrop-blur-sm border-t shadow-lg z-[80] max-w-md mx-auto no-print">
-                <div className="flex gap-3 h-14">
+              <div className="fixed bottom-0 left-0 right-0 p-5 bg-white/90 backdrop-blur-xl border-t border-gray-100 shadow-[0_-10px_40px_rgba(0,0,0,0.05)] z-[80] max-w-md mx-auto no-print rounded-t-[3rem]">
+                <div className="flex gap-3 h-16">
                   <button 
                     onClick={() => setShowTransactionModal('due')}
-                    className="flex-1 bg-red-600 text-white rounded-2xl font-bold flex items-center justify-center gap-2 active:scale-95 transition-all shadow-md"
+                    className="flex-1 bg-red-600 text-white rounded-[1.8rem] font-black flex items-center justify-center gap-2 active:scale-95 transition-all shadow-xl shadow-red-100 text-lg"
                   >
-                    <ArrowUpCircle size={20} />
+                    <ArrowUpCircle size={24} />
                     <span>বাকি (Due)</span>
                   </button>
                   <button 
                     onClick={() => setShowTransactionModal('payment')}
-                    className="flex-1 bg-green-600 text-white rounded-2xl font-bold flex items-center justify-center gap-2 active:scale-95 transition-all shadow-md"
+                    className="flex-1 bg-green-600 text-white rounded-[1.8rem] font-black flex items-center justify-center gap-2 active:scale-95 transition-all shadow-xl shadow-green-100 text-lg"
                   >
-                    <ArrowDownCircle size={20} />
-                    <span>জমা (Payment)</span>
+                    <ArrowDownCircle size={24} />
+                    <span>জমা (Pay)</span>
                   </button>
                   <button 
                     onClick={handleVoiceInput}
                     disabled={isVoiceLoading}
-                    className={`p-4 rounded-2xl shadow-md transition-all active:scale-95 ${isVoiceLoading ? 'bg-orange-500 animate-pulse' : 'bg-blue-600'} text-white shrink-0`}
+                    className={`p-5 rounded-2xl shadow-xl transition-all active:scale-95 ${isVoiceLoading ? 'bg-orange-500 animate-pulse' : 'bg-blue-600 shadow-blue-100'} text-white shrink-0`}
                   >
-                    <Mic size={20} />
+                    <Mic size={24} />
                   </button>
                 </div>
               </div>
@@ -650,18 +741,32 @@ const App: React.FC = () => {
 
           {view === 'add-customer' && (
             <div className="p-6 animate-fadeIn">
-              <div className="bg-white p-6 rounded-3xl shadow-sm space-y-4">
-                <h2 className="text-xl font-bold text-blue-700">নতুন কাস্টমার</h2>
+              <div className="bg-white p-8 rounded-[3rem] shadow-xl space-y-6 border border-gray-100">
+                <div className="flex items-center gap-3 mb-2">
+                  <div className="w-12 h-12 bg-blue-100 rounded-2xl flex items-center justify-center text-blue-600">
+                    <Users size={28} />
+                  </div>
+                  <h2 className="text-2xl font-black text-gray-800">নতুন কাস্টমার</h2>
+                </div>
                 <form onSubmit={(e: any) => {
                   e.preventDefault();
                   addCustomer(e.target.name.value, e.target.phone.value, Number(e.target.opening.value) || 0);
-                }} className="space-y-4">
-                  <input name="name" required className="w-full p-4 bg-gray-50 rounded-2xl border-none outline-none focus:ring-2 focus:ring-blue-500" placeholder="কাস্টমারের নাম" />
-                  <input name="phone" required type="tel" className="w-full p-4 bg-gray-50 rounded-2xl border-none outline-none focus:ring-2 focus:ring-blue-500" placeholder="মোবাইল নম্বর" />
-                  <input name="opening" type="number" className="w-full p-4 bg-gray-50 rounded-2xl border-none outline-none focus:ring-2 focus:ring-blue-500" placeholder="শুরুর বাকি (যদি থাকে)" />
-                  <div className="flex gap-2 pt-4">
-                    <button type="button" onClick={() => setView('list')} className="flex-1 py-4 bg-gray-100 rounded-2xl font-bold">বাতিল</button>
-                    <button type="submit" className="flex-1 py-4 bg-blue-600 text-white rounded-2xl font-bold shadow-lg">সংরক্ষণ করুন</button>
+                }} className="space-y-5">
+                  <div className="space-y-1">
+                    <p className="text-[10px] font-black text-gray-400 uppercase ml-2 mb-1">নাম</p>
+                    <input name="name" required className="w-full p-5 bg-gray-50 rounded-2xl border-none outline-none focus:ring-4 focus:ring-blue-100 transition-all font-bold text-lg" placeholder="উদা: রহিম উদ্দিন" />
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-[10px] font-black text-gray-400 uppercase ml-2 mb-1">মোবাইল</p>
+                    <input name="phone" required type="tel" className="w-full p-5 bg-gray-50 rounded-2xl border-none outline-none focus:ring-4 focus:ring-blue-100 transition-all font-bold text-lg" placeholder="উদা: ০১৮..." />
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-[10px] font-black text-gray-400 uppercase ml-2 mb-1">শুরুর বাকি (ঐচ্ছিক)</p>
+                    <input name="opening" type="number" className="w-full p-5 bg-gray-50 rounded-2xl border-none outline-none focus:ring-4 focus:ring-blue-100 transition-all font-bold text-lg" placeholder="৳ ০.০০" />
+                  </div>
+                  <div className="flex gap-3 pt-6">
+                    <button type="button" onClick={() => setView('list')} className="flex-1 py-5 bg-gray-100 rounded-3xl font-black text-gray-600 active:scale-95 transition-all">বাতিল</button>
+                    <button type="submit" className="flex-1 py-5 bg-blue-600 text-white rounded-3xl font-black shadow-xl shadow-blue-100 active:scale-95 transition-all text-lg">সংরক্ষণ</button>
                   </div>
                 </form>
               </div>
@@ -670,40 +775,78 @@ const App: React.FC = () => {
 
           {view === 'reports' && (
             <div className="p-6 space-y-6 animate-fadeIn">
-              <h2 className="text-2xl font-bold text-gray-800">রিপোর্ট</h2>
-              <div className="bg-white p-6 rounded-3xl shadow-sm border-l-8 border-blue-600">
-                <p className="text-sm text-gray-400 font-bold uppercase mb-2">দোকানের অবস্থা</p>
-                <div className="space-y-3">
-                  <div className="flex justify-between items-center"><span className="text-gray-500">মোট কাস্টমার:</span> <span className="font-bold">{customers.length} জন</span></div>
-                  <div className="flex justify-between items-center"><span className="text-gray-500">মোট পাওনা:</span> <span className="font-bold text-red-600">{formatCurrency(customerSummaries.reduce((acc, c) => acc + (c.balance > 0 ? c.balance : 0), 0))}</span></div>
-                  <div className="flex justify-between items-center"><span className="text-gray-500">মোট জমা:</span> <span className="font-bold text-green-600">{formatCurrency(customerSummaries.reduce((acc, c) => acc + (c.balance < 0 ? Math.abs(c.balance) : 0), 0))}</span></div>
+              <h2 className="text-2xl font-black text-gray-800 flex items-center gap-2">
+                <FileText className="text-blue-600" /> রিপোর্টসমূহ
+              </h2>
+              <div className="bg-white p-8 rounded-[3rem] shadow-xl border-l-[10px] border-blue-600 space-y-6">
+                <p className="text-[10px] text-gray-400 font-black uppercase tracking-widest">দোকানের বর্তমান অবস্থা</p>
+                <div className="space-y-4">
+                  <div className="flex justify-between items-center bg-gray-50 p-4 rounded-2xl">
+                    <span className="text-gray-500 font-bold">মোট কাস্টমার:</span> 
+                    <span className="font-black text-lg text-blue-700">{customers.length} জন</span>
+                  </div>
+                  <div className="flex justify-between items-center bg-red-50 p-4 rounded-2xl">
+                    <span className="text-red-800 font-bold">মোট পাওনা (Due):</span> 
+                    <span className="font-black text-xl text-red-600">{formatCurrency(customerSummaries.reduce((acc, c) => acc + (c.balance > 0 ? c.balance : 0), 0))}</span>
+                  </div>
+                  <div className="flex justify-between items-center bg-green-50 p-4 rounded-2xl">
+                    <span className="text-green-800 font-bold">অতিরিক্ত জমা:</span> 
+                    <span className="font-black text-xl text-green-600">{formatCurrency(customerSummaries.reduce((acc, c) => acc + (c.balance < 0 ? Math.abs(c.balance) : 0), 0))}</span>
+                  </div>
                 </div>
-                <button onClick={() => window.print()} className="w-full mt-6 py-4 bg-blue-600 text-white rounded-2xl font-bold flex items-center justify-center gap-2 shadow-lg"><Printer size={20}/> প্রিন্ট রিপোর্ট</button>
+                <button onClick={() => window.print()} className="w-full mt-4 py-5 bg-blue-700 text-white rounded-[2rem] font-black flex items-center justify-center gap-3 shadow-2xl shadow-blue-100 active:scale-95 transition-all text-lg">
+                  <Printer size={24}/> সম্পূর্ণ খাতা প্রিন্ট
+                </button>
               </div>
             </div>
           )}
 
           {view === 'settings' && (
             <div className="p-6 space-y-6 animate-fadeIn">
-              <h2 className="text-2xl font-bold text-gray-800">সেটিংস</h2>
-              <div className="bg-white p-6 rounded-3xl shadow-sm space-y-4">
-                <h3 className="font-bold text-blue-600 flex items-center gap-2"><Store size={18}/> দোকান প্রোফাইল</h3>
+              <h2 className="text-2xl font-black text-gray-800 flex items-center gap-2">
+                <Settings className="text-blue-600" /> সেটিংস
+              </h2>
+              
+              <div className="bg-white p-8 rounded-[3rem] shadow-xl space-y-6 border border-gray-100">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 bg-blue-50 rounded-xl flex items-center justify-center text-blue-600">
+                    <Store size={20}/>
+                  </div>
+                  <h3 className="font-black text-gray-800">দোকান প্রোফাইল</h3>
+                </div>
                 <form onSubmit={(e: any) => {
                   e.preventDefault();
-                  setBusinessProfile({ shopName: e.target.shopName.value, ownerName: e.target.ownerName.value, phone: e.target.phone.value, address: e.target.address.value });
-                  alert('প্রোফাইল আপডেট হয়েছে!');
-                }} className="space-y-3">
-                  <input name="shopName" defaultValue={businessProfile.shopName} className="w-full p-3 bg-gray-50 rounded-xl" placeholder="দোকানের নাম" />
-                  <input name="ownerName" defaultValue={businessProfile.ownerName} className="w-full p-3 bg-gray-50 rounded-xl" placeholder="মালিকের নাম" />
-                  <input name="phone" defaultValue={businessProfile.phone} className="w-full p-3 bg-gray-50 rounded-xl" placeholder="মোবাইল" />
-                  <input name="address" defaultValue={businessProfile.address} className="w-full p-3 bg-gray-50 rounded-xl" placeholder="ঠিকানা" />
-                  <button type="submit" className="w-full py-3 bg-blue-700 text-white rounded-xl font-bold">আপডেট</button>
+                  setBusinessProfile({ 
+                    shopName: e.target.shopName.value, 
+                    ownerName: e.target.ownerName.value, 
+                    phone: e.target.phone.value, 
+                    address: e.target.address.value 
+                  });
+                  showToast('প্রোফাইল আপডেট করা হয়েছে!');
+                }} className="space-y-4">
+                  <input name="shopName" defaultValue={businessProfile.shopName} className="w-full p-4 bg-gray-50 rounded-2xl font-bold" placeholder="দোকানের নাম" />
+                  <input name="ownerName" defaultValue={businessProfile.ownerName} className="w-full p-4 bg-gray-50 rounded-2xl font-bold" placeholder="মালিকের নাম" />
+                  <input name="phone" defaultValue={businessProfile.phone} className="w-full p-4 bg-gray-50 rounded-2xl font-bold" placeholder="মোবাইল" />
+                  <input name="address" defaultValue={businessProfile.address} className="w-full p-4 bg-gray-50 rounded-2xl font-bold" placeholder="ঠিকানা" />
+                  <button type="submit" className="w-full py-4 bg-blue-700 text-white rounded-[1.5rem] font-black shadow-lg active:scale-95 transition-all">সংরক্ষণ করুন</button>
                 </form>
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <button onClick={handleBackup} className="bg-white p-6 rounded-3xl shadow-sm text-blue-600 font-bold flex flex-col items-center gap-2"><Download/> ব্যাকআপ</button>
-                <button onClick={handleRestoreClick} className="bg-white p-6 rounded-3xl shadow-sm text-orange-600 font-bold flex flex-col items-center gap-2"><Upload/> রিস্টোর</button>
+
+              <div className="grid grid-cols-2 gap-4">
+                <button onClick={handleBackup} className="bg-white p-8 rounded-[2.5rem] shadow-xl text-blue-600 font-black flex flex-col items-center gap-3 active:scale-95 transition-all border border-blue-50">
+                  <Download size={32}/> ব্যাকআপ
+                </button>
+                <button onClick={handleRestoreClick} className="bg-white p-8 rounded-[2.5rem] shadow-xl text-orange-600 font-black flex flex-col items-center gap-3 active:scale-95 transition-all border border-orange-50">
+                  <Upload size={32}/> রিস্টোর
+                </button>
                 <input type="file" ref={fileInputRef} onChange={handleFileChange} className="hidden" accept=".json" />
+              </div>
+
+              <div className="bg-blue-50 p-6 rounded-[2rem] text-center border border-blue-100">
+                <div className="flex items-center justify-center gap-2 text-blue-800 font-black text-sm mb-1">
+                  <CheckCircle2 size={16} /> সব তথ্য সংরক্ষিত আছে
+                </div>
+                <p className="text-[10px] text-blue-400 font-bold tracking-widest uppercase">ভার্সন {APP_VERSION}</p>
               </div>
             </div>
           )}
@@ -713,9 +856,9 @@ const App: React.FC = () => {
         {view === 'list' && (
           <button 
             onClick={() => setView('add-customer')} 
-            className="fixed bottom-24 right-6 bg-blue-600 text-white p-4 rounded-full shadow-2xl z-[90] active:scale-90 border-4 border-white transition-all no-print"
+            className="fixed bottom-28 right-8 bg-blue-600 text-white w-20 h-20 rounded-[2.5rem] shadow-[0_20px_40px_rgba(37,99,235,0.3)] z-[90] active:scale-90 border-4 border-white flex items-center justify-center transition-all no-print"
           >
-            <Plus size={32} />
+            <Plus size={40} />
           </button>
         )}
 
@@ -724,25 +867,36 @@ const App: React.FC = () => {
 
         {/* Transaction Entry Modal */}
         {showTransactionModal && (
-          <div className="fixed inset-0 bg-black/60 z-[200] flex items-end animate-fadeIn no-print">
-            <div className="bg-white w-full max-w-md mx-auto rounded-t-[40px] p-6 shadow-2xl">
-              <div className="flex justify-between items-center mb-6">
-                <h3 className={`text-xl font-bold ${showTransactionModal === 'due' ? 'text-red-600' : 'text-green-600'}`}>
+          <div className="fixed inset-0 bg-black/60 z-[200] flex items-end animate-fadeIn no-print backdrop-blur-sm">
+            <div className="bg-white w-full max-w-md mx-auto rounded-t-[4rem] p-8 shadow-2xl">
+              <div className="flex justify-between items-center mb-8">
+                <h3 className={`text-2xl font-black ${showTransactionModal === 'due' ? 'text-red-600' : 'text-green-600'}`}>
                   {showTransactionModal === 'due' ? 'বাকি যোগ করুন' : 'জমা যোগ করুন'}
                 </h3>
-                <button onClick={() => setShowTransactionModal(null)} className="p-2 bg-gray-100 rounded-full"><X size={24} /></button>
+                <button onClick={() => setShowTransactionModal(null)} className="p-3 bg-gray-100 rounded-2xl"><X size={28} /></button>
               </div>
               <form onSubmit={(e: any) => {
                 e.preventDefault();
                 addTransaction(showTransactionModal!, Number(e.target.amount.value), e.target.description.value, e.target.date.value);
-              }} className="space-y-4">
+              }} className="space-y-6">
                 <div className="text-center">
-                  <p className="text-xs text-gray-400 font-bold mb-1 uppercase">টাকার পরিমাণ</p>
-                  <input name="amount" required autoFocus type="number" className="w-full text-5xl font-black p-4 text-center outline-none border-b-4 border-gray-100 focus:border-blue-500 transition-colors" placeholder="০" />
+                  <p className="text-[10px] text-gray-400 font-black mb-1 uppercase tracking-widest">টাকার পরিমাণ</p>
+                  <div className="relative">
+                    <span className="absolute left-4 top-1/2 -translate-y-1/2 text-3xl font-black text-gray-300">৳</span>
+                    <input name="amount" required autoFocus type="number" className="w-full text-6xl font-black p-6 text-center outline-none bg-transparent border-b-4 border-gray-100 focus:border-blue-500 transition-colors" placeholder="০" />
+                  </div>
                 </div>
-                <input name="description" className="w-full p-4 bg-gray-50 rounded-2xl outline-none focus:ring-2 focus:ring-blue-500" placeholder="বিবরণ (উদা: চাল ৫ কেজি)" />
-                <input name="date" type="datetime-local" defaultValue={getCurrentDateTimeLocal()} className="w-full p-4 bg-gray-50 rounded-2xl outline-none focus:ring-2 focus:ring-blue-500" />
-                <button type="submit" className={`w-full py-5 rounded-2xl text-white font-bold text-xl shadow-lg transition-transform active:scale-95 ${showTransactionModal === 'due' ? 'bg-red-600 shadow-red-200' : 'bg-green-600 shadow-green-200'}`}>সংরক্ষণ করুন</button>
+                <div className="space-y-1">
+                  <p className="text-[10px] font-black text-gray-400 uppercase ml-2 mb-1 tracking-widest">বিবরণ</p>
+                  <input name="description" className="w-full p-5 bg-gray-50 rounded-3xl outline-none focus:ring-4 focus:ring-blue-100 transition-all font-bold text-lg" placeholder="উদা: ডাল ও চিনি" />
+                </div>
+                <div className="space-y-1">
+                  <p className="text-[10px] font-black text-gray-400 uppercase ml-2 mb-1 tracking-widest">তারিখ ও সময়</p>
+                  <input name="date" type="datetime-local" defaultValue={getCurrentDateTimeLocal()} className="w-full p-5 bg-gray-50 rounded-3xl outline-none focus:ring-4 focus:ring-blue-100 transition-all font-bold" />
+                </div>
+                <button type="submit" className={`w-full py-6 rounded-[2.5rem] text-white font-black text-2xl shadow-2xl transition-transform active:scale-95 mt-4 ${showTransactionModal === 'due' ? 'bg-red-600 shadow-red-100' : 'bg-green-600 shadow-green-100'}`}>
+                   সংরক্ষণ করুন
+                </button>
               </form>
             </div>
           </div>
@@ -750,15 +904,15 @@ const App: React.FC = () => {
 
         {/* Global Nav for non-detail views */}
         {view !== 'detail' && (
-          <footer className="bg-white border-t p-2 flex justify-around items-center fixed bottom-0 left-0 right-0 max-w-md mx-auto z-[95] no-print shadow-xl">
-            <button onClick={() => setView('list')} className={`flex flex-col items-center p-2 rounded-xl transition-colors ${view === 'list' ? 'text-blue-600 bg-blue-50' : 'text-gray-400'}`}>
-              <Users size={22} /><span className="text-[10px] font-bold mt-1">কাস্টমার</span>
+          <footer className="bg-white/80 backdrop-blur-xl border-t border-gray-100 p-3 pb-6 flex justify-around items-center fixed bottom-0 left-0 right-0 max-w-md mx-auto z-[95] no-print shadow-[0_-10px_40px_rgba(0,0,0,0.05)] rounded-t-[2.5rem]">
+            <button onClick={() => setView('list')} className={`flex flex-col items-center p-3 rounded-[1.5rem] transition-all ${view === 'list' ? 'text-blue-600 bg-blue-50 shadow-inner' : 'text-gray-400'}`}>
+              <Users size={24} /><span className="text-[10px] font-black mt-1 uppercase tracking-tighter">কাস্টমার</span>
             </button>
-            <button onClick={() => setView('reports')} className={`flex flex-col items-center p-2 rounded-xl transition-colors ${view === 'reports' ? 'text-blue-600 bg-blue-50' : 'text-gray-400'}`}>
-              <FileText size={22} /><span className="text-[10px] font-bold mt-1">রিপোর্ট</span>
+            <button onClick={() => setView('reports')} className={`flex flex-col items-center p-3 rounded-[1.5rem] transition-all ${view === 'reports' ? 'text-blue-600 bg-blue-50 shadow-inner' : 'text-gray-400'}`}>
+              <FileText size={24} /><span className="text-[10px] font-black mt-1 uppercase tracking-tighter">রিপোর্ট</span>
             </button>
-            <button onClick={() => setView('settings')} className={`flex flex-col items-center p-2 rounded-xl transition-colors ${view === 'settings' ? 'text-blue-600 bg-blue-50' : 'text-gray-400'}`}>
-              <Settings size={22} /><span className="text-[10px] font-bold mt-1">সেটিংস</span>
+            <button onClick={() => setView('settings')} className={`flex flex-col items-center p-3 rounded-[1.5rem] transition-all ${view === 'settings' ? 'text-blue-600 bg-blue-50 shadow-inner' : 'text-gray-400'}`}>
+              <Settings size={24} /><span className="text-[10px] font-black mt-1 uppercase tracking-tighter">সেটিংস</span>
             </button>
           </footer>
         )}

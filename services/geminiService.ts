@@ -1,30 +1,21 @@
-
 import { GoogleGenAI, Type } from "@google/genai";
 
 /**
  * Initialize the Gemini AI client using the provided environment variable.
- * We use a factory pattern to ensure it always uses the most up-to-date key
- * and doesn't crash if process.env is briefly unavailable.
+ * Following guidelines: always use const ai = new GoogleGenAI({apiKey: process.env.API_KEY});
  */
-const getAiClient = () => {
-  const apiKey = process.env.API_KEY || '';
-  if (!apiKey) {
-    console.warn("Gemini API Key is missing. AI features will not function.");
-  }
-  return new GoogleGenAI({ apiKey });
-};
+const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
 
 export const parseVoiceInput = async (text: string) => {
-  const ai = getAiClient();
   const response = await ai.models.generateContent({
     model: 'gemini-3-flash-preview',
-    contents: `Parse the following Bangla text into a financial transaction. 
+    contents: `Parse the following Bangla text into a financial transaction for a business khata app. 
     Text: "${text}"
     Rules:
-    - Determine if it is 'due' (বাকি) or 'payment' (জমা).
-    - Extract the amount.
-    - Extract any product or description.
-    - If no type is clear, default to 'due'.`,
+    - Determine if it is 'due' (বাকি/পাওনা/দেনা) or 'payment' (জমা/পরিশোধ).
+    - Extract the precise amount (number).
+    - Extract a very short product or description.
+    - Output language: English for types, Bangla for descriptions.`,
     config: {
       responseMimeType: "application/json",
       responseSchema: {
@@ -47,13 +38,16 @@ export const parseVoiceInput = async (text: string) => {
 };
 
 export const getCustomerSummaryAI = async (customerName: string, transactions: any[]) => {
-  const ai = getAiClient();
   const history = transactions.map(t => `${t.type === 'due' ? 'বাকি' : 'জমা'}: ${t.amount} (${t.description})`).join(', ');
   
   const response = await ai.models.generateContent({
     model: 'gemini-3-flash-preview',
-    contents: `Summarize the financial status of customer "${customerName}" based on these transactions: ${history}. 
-    Write a friendly, short summary in Bangla advising the shopkeeper on what to do next.`,
+    contents: `You are an expert accountant for a Bangladeshi shopkeeper. 
+    Customer: "${customerName}". 
+    History: ${history}. 
+    Task: Write a very professional, concise, and helpful 2-sentence summary in standard Bangla (Shuddho). 
+    Tone: Respectful. 
+    Goal: Remind the customer of their status or thank them for timely payments.`,
     config: {
       thinkingConfig: { thinkingBudget: 0 }
     }
