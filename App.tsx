@@ -501,17 +501,28 @@ const App: React.FC = () => {
     reader.onload = (event) => {
       try {
         const data = JSON.parse(event.target?.result as string);
-        const validCustomers = Array.isArray(data.customers) && data.customers.every((c: any) =>
-          c && typeof c.id === 'string' && typeof c.name === 'string' &&
-          typeof c.phone === 'string' && Number.isFinite(Number(c.openingBalance))
-        );
-        const customerIds = new Set((data.customers || []).map((c: any) => c?.id));
-        const validTransactions = Array.isArray(data.transactions) && data.transactions.every((t: any) =>
-          t && typeof t.id === 'string' && customerIds.has(t.customerId) &&
-          (t.type === 'due' || t.type === 'payment') &&
-          Number.isFinite(Number(t.amount)) && Number(t.amount) > 0 &&
-          typeof t.date === 'string'
-        );
+        const customerIds = new Set<string>();
+        const validCustomerShape = Array.isArray(data.customers) && data.customers.every((c: any) => {
+          if (!c || typeof c.id !== 'string' || !c.id || typeof c.name !== 'string' ||
+              !c.name.trim() || typeof c.phone !== 'string' ||
+              !Number.isFinite(Number(c.openingBalance)) || Number(c.openingBalance) < 0 ||
+              customerIds.has(c.id)) return false;
+          customerIds.add(c.id);
+          return true;
+        });
+        const transactionIds = new Set<string>();
+        const validTransactionShape = Array.isArray(data.transactions) && data.transactions.every((t: any) => {
+          if (!t || typeof t.id !== 'string' || !t.id || transactionIds.has(t.id) ||
+              !customerIds.has(t.customerId) ||
+              (t.type !== 'due' && t.type !== 'payment') ||
+              !Number.isFinite(Number(t.amount)) || Number(t.amount) <= 0 ||
+              typeof t.date !== 'string' || !Number.isFinite(Date.parse(t.date)) ||
+              typeof t.description !== 'string') return false;
+          transactionIds.add(t.id);
+          return true;
+        });
+        const validCustomers = validCustomerShape;
+        const validTransactions = validTransactionShape;
         if (!validCustomers || !validTransactions) {
           showToast('ব্যাকআপ ফাইলের তথ্য সঠিক নয় বা অসম্পূর্ণ', 'error');
           return;
