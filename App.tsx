@@ -189,6 +189,8 @@ const App: React.FC = () => {
   // Refs
   const fileInputRef = useRef<HTMLInputElement>(null);
   const pdfCaptureRef = useRef<HTMLDivElement>(null);
+  // Guard against rapid repeated form submissions before React re-renders.
+  const transactionSubmitLock = useRef(false);
 
   // Modals
   const [showTransactionModal, setShowTransactionModal] = useState<'due' | 'payment' | null>(null);
@@ -352,17 +354,22 @@ const App: React.FC = () => {
   };
 
   const addTransaction = (type: 'due' | 'payment', amount: number, description: string, date: string) => {
+    if (transactionSubmitLock.current) return;
+    transactionSubmitLock.current = true;
     const safeAmount = Number(amount);
     if (!selectedCustomerId || !customers.some(c => c.id === selectedCustomerId)) {
+      transactionSubmitLock.current = false;
       showToast('কাস্টমার নির্বাচন পাওয়া যায়নি', 'error');
       return;
     }
     if (!Number.isFinite(safeAmount) || safeAmount <= 0) {
+      transactionSubmitLock.current = false;
       showToast('টাকার পরিমাণ শূন্যের বেশি হতে হবে', 'error');
       return;
     }
     const transactionDate = date ? new Date(date) : new Date();
     if (!Number.isFinite(transactionDate.getTime())) {
+      transactionSubmitLock.current = false;
       showToast('লেনদেনের সঠিক তারিখ দিন', 'error');
       return;
     }
@@ -853,14 +860,14 @@ const App: React.FC = () => {
               <div className="fixed bottom-0 left-0 right-0 p-5 bg-white/90 backdrop-blur-xl border-t border-gray-100 shadow-[0_-10px_40px_rgba(0,0,0,0.05)] z-[80] max-w-md mx-auto no-print rounded-t-[3rem]">
                 <div className="flex gap-3 h-16">
                   <button 
-                    onClick={() => setShowTransactionModal('due')}
+                    onClick={() => { transactionSubmitLock.current = false; setShowTransactionModal('due'); }}
                     className="flex-1 bg-red-600 text-white rounded-[1.8rem] font-black flex items-center justify-center gap-2 active:scale-95 transition-all shadow-xl shadow-red-100 text-lg"
                   >
                     <ArrowUpCircle size={24} />
                     <span>বাকি (Due)</span>
                   </button>
                   <button 
-                    onClick={() => setShowTransactionModal('payment')}
+                    onClick={() => { transactionSubmitLock.current = false; setShowTransactionModal('payment'); }}
                     className="flex-1 bg-green-600 text-white rounded-[1.8rem] font-black flex items-center justify-center gap-2 active:scale-95 transition-all shadow-xl shadow-green-100 text-lg"
                   >
                     <ArrowDownCircle size={24} />
@@ -1012,7 +1019,7 @@ const App: React.FC = () => {
                 <h3 className={`text-2xl font-black ${showTransactionModal === 'due' ? 'text-red-600' : 'text-green-600'}`}>
                   {showTransactionModal === 'due' ? 'বাকি যোগ করুন' : 'জমা যোগ করুন'}
                 </h3>
-                <button onClick={() => setShowTransactionModal(null)} className="p-3 bg-gray-100 rounded-2xl"><X size={28} /></button>
+                <button onClick={() => { transactionSubmitLock.current = false; setShowTransactionModal(null); }} className="p-3 bg-gray-100 rounded-2xl"><X size={28} /></button>
               </div>
               <form onSubmit={(e: any) => {
                 e.preventDefault();
