@@ -213,7 +213,12 @@ const App: React.FC = () => {
       // then autosaved over the original browser data.
       const parsedCustomers = savedCustomers ? JSON.parse(savedCustomers) : [];
       const parsedTransactions = savedTransactions ? JSON.parse(savedTransactions) : [];
-      if (!Array.isArray(parsedCustomers) || !Array.isArray(parsedTransactions)) {
+      const parsedProfile = savedProfile ? JSON.parse(savedProfile) : {};
+      if (!Array.isArray(parsedCustomers) || !Array.isArray(parsedTransactions) ||
+          !parsedProfile || typeof parsedProfile !== 'object' || Array.isArray(parsedProfile) ||
+          !['shopName', 'ownerName', 'phone', 'address'].every(
+            key => parsedProfile[key] === undefined || typeof parsedProfile[key] === 'string'
+          )) {
         throw new Error('INVALID_LEDGER_SHAPE');
       }
       const customerIds = new Set<string>();
@@ -243,10 +248,7 @@ const App: React.FC = () => {
       setCustomers(parsedCustomers);
       setTransactions(parsedTransactions);
       if (savedPin) setSecurityPin(savedPin);
-      if (savedProfile) {
-        const profile = JSON.parse(savedProfile);
-        setBusinessProfile(prev => ({ ...prev, ...profile }));
-      }
+      setBusinessProfile(prev => ({ ...prev, ...parsedProfile }));
       
       console.log(`Amar Khata ${APP_VERSION} initialized. Data loaded successfully.`);
       setIsDataLoaded(true);
@@ -527,9 +529,17 @@ const App: React.FC = () => {
           transactionIds.add(t.id);
           return true;
         });
+        const validProfile = data.businessProfile === undefined ||
+          (!!data.businessProfile && typeof data.businessProfile === 'object' &&
+            !Array.isArray(data.businessProfile) &&
+            ['shopName', 'ownerName', 'phone', 'address'].every(
+              key => data.businessProfile[key] === undefined || typeof data.businessProfile[key] === 'string'
+            ));
+        const validPin = data.securityPin === undefined ||
+          (typeof data.securityPin === 'string' && data.securityPin.length === 4);
         const validCustomers = validCustomerShape;
         const validTransactions = validTransactionShape;
-        if (!validCustomers || !validTransactions) {
+        if (!validCustomers || !validTransactions || !validProfile || !validPin) {
           showToast('ব্যাকআপ ফাইলের তথ্য সঠিক নয় বা অসম্পূর্ণ', 'error');
           return;
         }
@@ -545,8 +555,8 @@ const App: React.FC = () => {
           }
           setCustomers(data.customers);
           setTransactions(data.transactions);
-          if (typeof data.securityPin === 'string' && data.securityPin.length === 4) setSecurityPin(data.securityPin);
-          if (data.businessProfile && typeof data.businessProfile === 'object') {
+          if (typeof data.securityPin === 'string') setSecurityPin(data.securityPin);
+          if (data.businessProfile) {
             setBusinessProfile(prev => ({ ...prev, ...data.businessProfile }));
           }
           showToast('ডাটা রিস্টোর সফল হয়েছে!');
