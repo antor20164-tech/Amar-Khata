@@ -339,13 +339,18 @@ const App: React.FC = () => {
       showToast('টাকার পরিমাণ শূন্যের বেশি হতে হবে', 'error');
       return;
     }
+    const transactionDate = date ? new Date(date) : new Date();
+    if (!Number.isFinite(transactionDate.getTime())) {
+      showToast('লেনদেনের সঠিক তারিখ দিন', 'error');
+      return;
+    }
     const newTransaction: Transaction = {
       id: generateId(),
       customerId: selectedCustomerId,
       type,
       amount: safeAmount,
       description: String(description || '').trim(),
-      date: date || new Date().toISOString(),
+      date: transactionDate.toISOString(),
     };
     setTransactions(prev => [...prev, newTransaction]);
     showToast("লেনদেন সংরক্ষণ করা হয়েছে");
@@ -486,7 +491,8 @@ const App: React.FC = () => {
     link.href = url;
     link.download = `amar_khata_backup_${new Date().toISOString().split('T')[0]}.json`;
     link.click();
-    URL.revokeObjectURL(url);
+    // Give the browser time to start reading the Blob before releasing its URL.
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     showToast("ব্যাকআপ ডাউনলোড শুরু হয়েছে");
   };
 
