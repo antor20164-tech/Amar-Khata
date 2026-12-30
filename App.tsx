@@ -26,7 +26,6 @@ import {
 } from 'lucide-react';
 import { Customer, Transaction, CustomerSummary, BusinessProfile } from './types';
 import { formatCurrency, formatDate, generateId } from './utils/formatters';
-import { parseVoiceInput, getCustomerSummaryAI } from './services/geminiService';
 import { jsPDF } from 'jspdf';
 import html2canvas from 'html2canvas';
 
@@ -389,44 +388,34 @@ const App: React.FC = () => {
     });
   };
 
-  const generateSummary = async () => {
+  const generateSummary = () => {
     if (!activeCustomer) return;
-    setAiSummary("অপেক্ষা করুন...");
+    const latest = activeTransactions[0];
+    const latestText = latest
+      ? `সর্বশেষ লেনদেন: ${formatDate(latest.date)} — ${latest.type === 'due' ? 'বাকি' : 'জমা'} ${formatCurrency(latest.amount)}।`
+      : 'এখনো কোনো লেনদেন নেই।';
+    const balanceText = activeCustomer.balance > 0
+      ? `বর্তমানে কাস্টমারের কাছে ${formatCurrency(activeCustomer.balance)} পাওনা।`
+      : activeCustomer.balance < 0
+        ? `কাস্টমারের ${formatCurrency(Math.abs(activeCustomer.balance))} অগ্রিম জমা আছে।`
+        : 'বর্তমান ব্যালেন্স শূন্য।';
+    setAiSummary(
+      `${activeCustomer.name}: মোট বাকি ${formatCurrency(activeCustomer.totalDue)}, মোট জমা ${formatCurrency(activeCustomer.totalPayment)}, মোট লেনদেন ${activeTransactions.length}টি। ${balanceText} ${latestText}`
+    );
+  };
+
+  const handleCopySummary = async () => {
+    if (!aiSummary) return;
     try {
-      const summary = await getCustomerSummaryAI(activeCustomer.name, activeTransactions);
-      setAiSummary(summary);
-    } catch (err) {
-      setAiSummary("তথ্য সংগ্রহ করা সম্ভব হয়নি।");
+      await navigator.clipboard.writeText(aiSummary);
+      showToast("সারাংশ কপি করা হয়েছে");
+    } catch (error) {
+      showToast("কপি করা যায়নি। ব্রাউজারের অনুমতি পরীক্ষা করুন।", "error");
     }
   };
 
-  const handleCopySummary = () => {
-    if (!aiSummary) return;
-    navigator.clipboard.writeText(aiSummary);
-    showToast("সারাংশ কপি করা হয়েছে");
-  };
-
   const handleVoiceInput = () => {
-    const recognition = new (window as any).webkitSpeechRecognition();
-    recognition.lang = 'bn-BD';
-    recognition.start();
-    setIsVoiceLoading(true);
-
-    recognition.onresult = async (event: any) => {
-      const text = event.results[0][0].transcript;
-      try {
-        const result = await parseVoiceInput(text);
-        if (result && selectedCustomerId) {
-          addTransaction(result.type, result.amount, result.description + " (কণ্ঠ দ্বারা)", new Date().toISOString());
-        }
-      } catch (e) {
-        showToast("কণ্ঠ বুঝতে সমস্যা হয়েছে", "error");
-      } finally {
-        setIsVoiceLoading(false);
-      }
-    };
-
-    recognition.onerror = () => setIsVoiceLoading(false);
+    showToast("কণ্ঠভিত্তিক হিসাব সার্ভার সংযুক্ত হওয়ার পর চালু হবে।", "error");
   };
 
   const getCurrentDateTimeLocal = () => {
@@ -762,7 +751,7 @@ const App: React.FC = () => {
                     <div className="w-8 h-8 bg-amber-200 rounded-full flex items-center justify-center">
                       <FileText className="text-amber-700" size={16} />
                     </div>
-                    <span className="text-xs font-black text-amber-800 uppercase tracking-wider">স্মার্ট সারাংশ</span>
+                    <span className="text-xs font-black text-amber-800 uppercase tracking-wider">লেনদেনের সারাংশ</span>
                   </div>
                   {aiSummary && (
                     <button onClick={handleCopySummary} className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-amber-200 rounded-full text-[10px] font-bold text-amber-800 hover:bg-amber-100 transition-all">
@@ -771,7 +760,7 @@ const App: React.FC = () => {
                   )}
                 </div>
                 <div className="text-sm text-amber-900 leading-relaxed font-medium min-h-[40px]">
-                  {aiSummary ? `"${aiSummary}"` : "এই কাস্টমারের লেনদেনের সারাংশ এবং পরামর্শ পেতে নিচের বাটনে চাপুন।"}
+                  {aiSummary ? `"${aiSummary}"` : "এই কাস্টমারের বাকি, জমা, বর্তমান ব্যালেন্স ও সর্বশেষ লেনদেনের সারাংশ দেখুন।"}
                 </div>
                 <button onClick={generateSummary} className="w-full py-3 bg-amber-600 text-white rounded-2xl font-black text-sm shadow-md shadow-amber-200 active:scale-95 transition-all">
                   সারাংশ তৈরি করুন
