@@ -208,10 +208,41 @@ const App: React.FC = () => {
       const savedTransactions = localStorage.getItem('khata_transactions');
       const savedPin = localStorage.getItem('khata_pin');
       const savedProfile = localStorage.getItem('khata_profile');
-      
-      // We load but don't overwrite if data is missing, we merge or set defaults
-      if (savedCustomers) setCustomers(JSON.parse(savedCustomers));
-      if (savedTransactions) setTransactions(JSON.parse(savedTransactions));
+
+      // Validate the stored ledger before hydrating React state. A malformed or
+      // partially-written value must never be treated as an empty ledger and
+      // then autosaved over the original browser data.
+      const parsedCustomers = savedCustomers ? JSON.parse(savedCustomers) : [];
+      const parsedTransactions = savedTransactions ? JSON.parse(savedTransactions) : [];
+      if (!Array.isArray(parsedCustomers) || !Array.isArray(parsedTransactions)) {
+        throw new Error('INVALID_LEDGER_SHAPE');
+      }
+      const customerIds = new Set<string>();
+      for (const customer of parsedCustomers) {
+        if (!customer || typeof customer.id !== 'string' || !customer.id ||
+            typeof customer.name !== 'string' || typeof customer.phone !== 'string' ||
+            !Number.isFinite(Number(customer.openingBalance)) || Number(customer.openingBalance) < 0 ||
+            customerIds.has(customer.id)) {
+          throw new Error('INVALID_CUSTOMER_RECORD');
+        }
+        customerIds.add(customer.id);
+      }
+      const transactionIds = new Set<string>();
+      for (const transaction of parsedTransactions) {
+        if (!transaction || typeof transaction.id !== 'string' || !transaction.id ||
+            transactionIds.has(transaction.id) || !customerIds.has(transaction.customerId) ||
+            (transaction.type !== 'due' && transaction.type !== 'payment') ||
+            !Number.isFinite(Number(transaction.amount)) || Number(transaction.amount) <= 0 ||
+            typeof transaction.date !== 'string' || !Number.isFinite(Date.parse(transaction.date)) ||
+            typeof transaction.description !== 'string') {
+          throw new Error('INVALID_TRANSACTION_RECORD');
+        }
+        transactionIds.add(transaction.id);
+      }
+
+      // Only hydrate after both collections pass validation.
+      setCustomers(parsedCustomers);
+      setTransactions(parsedTransactions);
       if (savedPin) setSecurityPin(savedPin);
       if (savedProfile) {
         const profile = JSON.parse(savedProfile);
