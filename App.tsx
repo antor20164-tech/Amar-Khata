@@ -487,7 +487,11 @@ const App: React.FC = () => {
         const link = document.createElement('a');
         link.href = url;
         link.download = fileName;
+        document.body.appendChild(link);
         link.click();
+        link.remove();
+        // Revoke only after the browser has had time to start the download.
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
         showToast("শেয়ারিং নেই, ডাউনলোড করা হয়েছে");
       }
     } catch (error) {
@@ -583,6 +587,10 @@ const App: React.FC = () => {
           setView('list');
         }
       } catch (err) { showToast('ফাইলটি পড়া সম্ভব হয়নি।', 'error'); }
+    };
+    reader.onerror = () => {
+      showToast('ব্যাকআপ ফাইলটি পড়তে সমস্যা হয়েছে।', 'error');
+      e.target.value = '';
     };
     reader.readAsText(file);
     e.target.value = '';
