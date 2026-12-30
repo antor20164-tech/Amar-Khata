@@ -262,15 +262,35 @@ const App: React.FC = () => {
   useEffect(() => {
     // Never persist the initial empty React state before local data has loaded.
     if (!isDataLoaded) return;
+    const keys = [
+      'khata_customers',
+      'khata_transactions',
+      'khata_pin',
+      'khata_profile',
+      'khata_db_version'
+    ] as const;
+    const previousValues = new Map<string, string | null>();
     try {
-    localStorage.setItem('khata_customers', JSON.stringify(customers));
-    localStorage.setItem('khata_transactions', JSON.stringify(transactions));
-    localStorage.setItem('khata_pin', securityPin);
-    localStorage.setItem('khata_profile', JSON.stringify(businessProfile));
-    localStorage.setItem('khata_db_version', APP_VERSION);
+      // Snapshot the previous values so a quota/write error cannot leave only
+      // part of the ledger updated across the app's separate legacy keys.
+      keys.forEach(key => previousValues.set(key, localStorage.getItem(key)));
+      localStorage.setItem('khata_customers', JSON.stringify(customers));
+      localStorage.setItem('khata_transactions', JSON.stringify(transactions));
+      localStorage.setItem('khata_pin', securityPin);
+      localStorage.setItem('khata_profile', JSON.stringify(businessProfile));
+      localStorage.setItem('khata_db_version', APP_VERSION);
     } catch (e) {
+      for (const key of keys) {
+        try {
+          const previous = previousValues.get(key);
+          if (previous === null) localStorage.removeItem(key);
+          else if (previous !== undefined) localStorage.setItem(key, previous);
+        } catch (rollbackError) {
+          console.error('Failed to roll back local storage key', key, rollbackError);
+        }
+      }
       console.error('Failed to save Amar Khata data', e);
-      showToast('ডাটা সংরক্ষণ করা যায়নি। ডিভাইসের জায়গা পরীক্ষা করুন।', 'error');
+      showToast('ডাটা সংরক্ষণ করা যায়নি। আগের তথ্য ফিরিয়ে রাখার চেষ্টা করা হয়েছে।', 'error');
     }
   }, [isDataLoaded, customers, transactions, securityPin, businessProfile]);
 
