@@ -481,15 +481,39 @@ const App: React.FC = () => {
     reader.onload = (event) => {
       try {
         const data = JSON.parse(event.target?.result as string);
-        if (data.customers && data.transactions) {
-          if (confirm('রিস্টোর করলে বর্তমান সব তথ্য মুছে যাবে। আপনি কি নিশ্চিত?')) {
-            setCustomers(data.customers);
-            setTransactions(data.transactions);
-            if (data.securityPin) setSecurityPin(data.securityPin);
-            if (data.businessProfile) setBusinessProfile(data.businessProfile);
-            showToast('ডাটা রিস্টোর সফল হয়েছে!');
-            setView('list');
+        const validCustomers = Array.isArray(data.customers) && data.customers.every((c: any) =>
+          c && typeof c.id === 'string' && typeof c.name === 'string' &&
+          typeof c.phone === 'string' && Number.isFinite(Number(c.openingBalance))
+        );
+        const customerIds = new Set((data.customers || []).map((c: any) => c?.id));
+        const validTransactions = Array.isArray(data.transactions) && data.transactions.every((t: any) =>
+          t && typeof t.id === 'string' && customerIds.has(t.customerId) &&
+          (t.type === 'due' || t.type === 'payment') &&
+          Number.isFinite(Number(t.amount)) && Number(t.amount) > 0 &&
+          typeof t.date === 'string'
+        );
+        if (!validCustomers || !validTransactions) {
+          showToast('ব্যাকআপ ফাইলের তথ্য সঠিক নয় বা অসম্পূর্ণ', 'error');
+          return;
+        }
+        if (confirm('রিস্টোর করলে বর্তমান সব তথ্য বদলে যাবে। আগে বর্তমান ডাটার একটি নিরাপত্তা কপি রাখা হবে। চালিয়ে যাবেন?')) {
+          try {
+            localStorage.setItem('khata_pre_restore_backup', JSON.stringify({
+              customers, transactions, securityPin, businessProfile,
+              backupDate: new Date().toISOString(), reason: 'before-restore'
+            }));
+          } catch (backupError) {
+            showToast('বর্তমান ডাটার নিরাপত্তা কপি তৈরি হয়নি। রিস্টোর বাতিল করা হয়েছে।', 'error');
+            return;
           }
+          setCustomers(data.customers);
+          setTransactions(data.transactions);
+          if (typeof data.securityPin === 'string' && data.securityPin.length === 4) setSecurityPin(data.securityPin);
+          if (data.businessProfile && typeof data.businessProfile === 'object') {
+            setBusinessProfile(prev => ({ ...prev, ...data.businessProfile }));
+          }
+          showToast('ডাটা রিস্টোর সফল হয়েছে!');
+          setView('list');
         }
       } catch (err) { showToast('ফাইলটি পড়া সম্ভব হয়নি।', 'error'); }
     };
