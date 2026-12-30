@@ -219,11 +219,11 @@ const App: React.FC = () => {
       }
       
       console.log(`Amar Khata ${APP_VERSION} initialized. Data loaded successfully.`);
-    } catch (e) {
-      console.error("Critical error loading local storage", e);
-      showToast("ডাটা লোড করতে সমস্যা হয়েছে", "error");
-    } finally {
       setIsDataLoaded(true);
+    } catch (e) {
+      // Keep autosave disabled after a read/parse failure to avoid overwriting recoverable data.
+      console.error("Critical error loading local storage", e);
+      showToast("ডাটা লোড করতে সমস্যা হয়েছে। পুরোনো তথ্য সুরক্ষার জন্য অটো-সেভ বন্ধ রাখা হয়েছে।", "error");
     }
   }, []);
 
