@@ -170,6 +170,7 @@ const PinModal: React.FC<PinModalProps> = ({ isOpen, onClose, onSuccess, savedPi
 const App: React.FC = () => {
   // State
   const [customers, setCustomers] = useState<Customer[]>([]);
+  const [isDataLoaded, setIsDataLoaded] = useState(false);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [view, setView] = useState<'list' | 'detail' | 'add-customer' | 'settings' | 'reports'>('list');
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
@@ -221,17 +222,25 @@ const App: React.FC = () => {
     } catch (e) {
       console.error("Critical error loading local storage", e);
       showToast("ডাটা লোড করতে সমস্যা হয়েছে", "error");
+    } finally {
+      setIsDataLoaded(true);
     }
   }, []);
 
   useEffect(() => {
-    // Persistent auto-save
+    // Never persist the initial empty React state before local data has loaded.
+    if (!isDataLoaded) return;
+    try {
     localStorage.setItem('khata_customers', JSON.stringify(customers));
     localStorage.setItem('khata_transactions', JSON.stringify(transactions));
     localStorage.setItem('khata_pin', securityPin);
     localStorage.setItem('khata_profile', JSON.stringify(businessProfile));
     localStorage.setItem('khata_db_version', APP_VERSION);
-  }, [customers, transactions, securityPin, businessProfile]);
+    } catch (e) {
+      console.error('Failed to save Amar Khata data', e);
+      showToast('ডাটা সংরক্ষণ করা যায়নি। ডিভাইসের জায়গা পরীক্ষা করুন।', 'error');
+    }
+  }, [isDataLoaded, customers, transactions, securityPin, businessProfile]);
 
   // Derived Data
   const customerSummaries = useMemo(() => {
@@ -267,29 +276,48 @@ const App: React.FC = () => {
 
   // Actions
   const addCustomer = (name: string, phone: string, openingBalance: number) => {
+    const cleanName = name.trim();
+    const cleanPhone = phone.trim();
+    const opening = Number(openingBalance);
+    if (!cleanName || !Number.isFinite(opening) || opening < 0) {
+      showToast('সঠিক নাম ও শুরুর বকেয়া লিখুন', 'error');
+      return;
+    }
+    if (customers.some(c => c.phone.trim() && c.phone.trim() === cleanPhone)) {
+      showToast('এই মোবাইল নম্বরে কাস্টমার আগে থেকেই আছে', 'error');
+      return;
+    }
     const newCustomer: Customer = {
       id: generateId(),
-      name,
-      phone,
-      openingBalance,
+      name: cleanName,
+      phone: cleanPhone,
+      openingBalance: opening,
       createdAt: new Date().toISOString(),
     };
-    setCustomers([...customers, newCustomer]);
+    setCustomers(prev => [...prev, newCustomer]);
     showToast("কাস্টমার যোগ করা হয়েছে");
     setView('list');
   };
 
   const addTransaction = (type: 'due' | 'payment', amount: number, description: string, date: string) => {
-    if (!selectedCustomerId) return;
+    const safeAmount = Number(amount);
+    if (!selectedCustomerId || !customers.some(c => c.id === selectedCustomerId)) {
+      showToast('কাস্টমার নির্বাচন পাওয়া যায়নি', 'error');
+      return;
+    }
+    if (!Number.isFinite(safeAmount) || safeAmount <= 0) {
+      showToast('টাকার পরিমাণ শূন্যের বেশি হতে হবে', 'error');
+      return;
+    }
     const newTransaction: Transaction = {
       id: generateId(),
       customerId: selectedCustomerId,
       type,
-      amount,
-      description,
+      amount: safeAmount,
+      description: String(description || '').trim(),
       date: date || new Date().toISOString(),
     };
-    setTransactions([...transactions, newTransaction]);
+    setTransactions(prev => [...prev, newTransaction]);
     showToast("লেনদেন সংরক্ষণ করা হয়েছে");
     setShowTransactionModal(null);
   };
@@ -299,8 +327,14 @@ const App: React.FC = () => {
       isOpen: true,
       title: "কাস্টমার মুছতে পিন দিন",
       onConfirm: () => {
-        setCustomers(customers.filter(c => c.id !== id));
-        setTransactions(transactions.filter(t => t.customerId !== id));
+        try {
+          localStorage.setItem('khata_pre_delete_backup', JSON.stringify({ customers, transactions, securityPin, businessProfile, backupDate: new Date().toISOString(), reason: 'customer-delete' }));
+        } catch (e) {
+          showToast('নিরাপত্তা ব্যাকআপ তৈরি হয়নি, তাই মুছে ফেলা বাতিল করা হয়েছে', 'error');
+          return;
+        }
+        setCustomers(prev => prev.filter(c => c.id !== id));
+        setTransactions(prev => prev.filter(t => t.customerId !== id));
         showToast("কাস্টমার মুছে ফেলা হয়েছে");
         setView('list');
       }
@@ -312,7 +346,13 @@ const App: React.FC = () => {
       isOpen: true,
       title: "লেনদেন মুছতে পিন দিন",
       onConfirm: () => {
-        setTransactions(transactions.filter(t => t.id !== id));
+        try {
+          localStorage.setItem('khata_pre_delete_backup', JSON.stringify({ customers, transactions, securityPin, businessProfile, backupDate: new Date().toISOString(), reason: 'transaction-delete' }));
+        } catch (e) {
+          showToast('নিরাপত্তা ব্যাকআপ তৈরি হয়নি, তাই মুছে ফেলা বাতিল করা হয়েছে', 'error');
+          return;
+        }
+        setTransactions(prev => prev.filter(t => t.id !== id));
         showToast("লেনদেন মোছা হয়েছে");
       }
     });
