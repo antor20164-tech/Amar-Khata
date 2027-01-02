@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { Customer, Transaction, CustomerSummary, BusinessProfile } from './types';
 import ShopManagement from './ShopManagement';
+import CloudAuthGate from './cloud/CloudAuthGate';
 import { formatCurrency, formatDate, generateId } from './utils/formatters';
 import { jsPDF } from 'jspdf';
 import html2canvas from 'html2canvas';
@@ -167,7 +168,7 @@ const PinModal: React.FC<PinModalProps> = ({ isOpen, onClose, onSuccess, savedPi
   );
 };
 
-const App: React.FC = () => {
+const LocalApp: React.FC = () => {
   // State
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [isDataLoaded, setIsDataLoaded] = useState(false);
@@ -277,6 +278,32 @@ const App: React.FC = () => {
       console.error("Critical error loading local storage", e);
       showToast("ডাটা লোড করতে সমস্যা হয়েছে। পুরোনো তথ্য সুরক্ষার জন্য অটো-সেভ বন্ধ রাখা হয়েছে।", "error");
     }
+  }, []);
+
+  // Re-hydrate when another signed-in device publishes a newer cloud snapshot.
+  useEffect(() => {
+    const refreshFromCloud = () => {
+      try {
+        const nextCustomers = JSON.parse(localStorage.getItem('khata_customers') || '[]');
+        const nextTransactions = JSON.parse(localStorage.getItem('khata_transactions') || '[]');
+        const nextProfile = JSON.parse(localStorage.getItem('khata_profile') || '{}');
+        if (!Array.isArray(nextCustomers) || !Array.isArray(nextTransactions) ||
+            !nextProfile || typeof nextProfile !== 'object' || Array.isArray(nextProfile)) throw new Error('INVALID_CLOUD_LEDGER');
+        setCustomers(nextCustomers);
+        setTransactions(nextTransactions);
+        const nextPin = localStorage.getItem('khata_pin') || '1234';
+        setSecurityPin(nextPin);
+        const profile = { shopName: 'আমার খাতা', ownerName: '', phone: '', address: '', ...nextProfile } as BusinessProfile;
+        setBusinessProfile(profile);
+        lastPersistedData.current = { customers: nextCustomers, transactions: nextTransactions, securityPin: nextPin, businessProfile: profile };
+        skipNextSaveRef.current = true;
+      } catch (error) {
+        console.error('Cloud snapshot could not be applied to customer ledger', error);
+        showToast('ক্লাউডের খাতা যাচাই করা যায়নি; স্থানীয় তথ্য অপরিবর্তিত আছে।', 'error');
+      }
+    };
+    window.addEventListener('amar-khata-cloud-updated', refreshFromCloud);
+    return () => window.removeEventListener('amar-khata-cloud-updated', refreshFromCloud);
   }, []);
 
   useEffect(() => {
@@ -1105,5 +1132,7 @@ const App: React.FC = () => {
     </div>
   );
 };
+
+const App: React.FC = () => <CloudAuthGate><LocalApp /></CloudAuthGate>;
 
 export default App;
