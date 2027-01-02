@@ -54,7 +54,7 @@ function assertReturnCaps<T extends {id:string;lines:Array<{productId:string;qua
 export function validateShopLedger(data: {
   products: Product[]; purchases: Purchase[]; purchaseReturns: PurchaseReturn[];
   sales: Sale[]; saleReturns: SaleReturn[]; adjustments: StockAdjustment[];
-  payments: Payment[]; expenses: Expense[];
+  payments: Payment[]; expenses: Expense[]; cashEntries?: CashEntry[];
 }): void {
   for (const key of ['products','purchases','purchaseReturns','sales','saleReturns','adjustments','payments','expenses'] as const) {
     if (!Array.isArray(data[key])) throw new Error(key + ': expected array');
@@ -123,6 +123,8 @@ export function validateShopLedger(data: {
       allocated.set(key, next);
     }
   }
+  for (const e of (data.cashEntries ?? [])) if (!money(e.amount) || !validDate(e.date) || !['in','out'].includes(e.direction) || !e.sourceId || !e.source) throw new Error('cashbook: invalid entry');
+  unique(data.cashEntries ?? [],'cashbook');
   for (const e of data.expenses) if (!money(e.amount) || !validDate(e.date) || typeof e.category !== 'string' || !e.category.trim()) throw new Error('expenses: invalid record');
   for (const docs of [data.purchases,data.purchaseReturns,data.sales,data.saleReturns]) {
     for (const doc of docs) for (const line of doc.lines) if (!productIds.has(line.productId)) throw new Error('document references unknown product');
