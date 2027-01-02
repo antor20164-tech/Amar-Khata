@@ -1,8 +1,8 @@
 import React,{useCallback,useEffect,useRef,useState} from 'react';
 import {getSupabase,isCloudConfigured,loadMyCloudState,saveMyCloudState} from './supabaseClient';
-import {payloadHasData,readLocalCloudPayload,validateCloudPayload,type CloudPayload} from './cloudSync';
+import {payloadHasData,readLocalCloudPayload,validateCloudPayload,cloudPayloadFingerprint,type CloudPayload} from './cloudSync';
 type Choice={cloud:any;local:CloudPayload;reason:'initial'|'concurrent'};
-const encode=(v:unknown)=>JSON.stringify(v);
+const encode=(v:unknown)=>cloudPayloadFingerprint(v);
 function applyPayload(p:CloudPayload){for(const [k,v] of Object.entries(p.records)){if(v==null)localStorage.removeItem(k);else localStorage.setItem(k,v);}window.dispatchEvent(new Event('amar-khata-cloud-updated'));}
 export default function CloudAuthGate({children}:{children:React.ReactNode}){
  const configured=isCloudConfigured(),[session,setSession]=useState<any>(null),[checking,setChecking]=useState(configured),[email,setEmail]=useState(''),[password,setPassword]=useState(''),[signup,setSignup]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[ready,setReady]=useState(!configured),[revision,setRevision]=useState(0),[lastSynced,setLastSynced]=useState<string|null>(null),[choice,setChoice]=useState<Choice|null>(null);
