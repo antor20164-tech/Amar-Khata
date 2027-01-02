@@ -34,3 +34,15 @@ test('ledger rejects duplicate IDs and missing source documents', () => {
   assert.throws(()=>validateShopLedger({...base,purchases:[purchase,purchase]}),/duplicate/);
   assert.throws(()=>validateShopLedger({...base,saleReturns:[{...sr,saleId:'missing'}]}),/missing source/);
 });
+
+test('returns cannot exceed original invoice quantities or change party', () => {
+  const base={products:[{id:'x',name:'Rice',categoryId:'c',unitId:'kg',active:true}],purchases:[purchase],purchaseReturns:[pr],sales:[sale],saleReturns:[sr],adjustments:[],payments:[],expenses:[]};
+  assert.throws(()=>validateShopLedger({...base,saleReturns:[{...sr,lines:[{...sr.lines[0],quantity:5}]}]}),/exceeds source invoice/);
+  assert.throws(()=>validateShopLedger({...base,saleReturns:[{...sr,customerId:'other'}]}),/customer does not match/);
+  assert.throws(()=>validateShopLedger({...base,purchaseReturns:[{...pr,supplierId:'other'}]}),/supplier does not match/);
+});
+test('monetary inputs must be safe integer poisha values', () => {
+  const base={products:[{id:'x',name:'Rice',categoryId:'c',unitId:'kg',active:true}],purchases:[purchase],purchaseReturns:[pr],sales:[sale],saleReturns:[sr],adjustments:[],payments:[],expenses:[]};
+  assert.throws(()=>validateShopLedger({...base,sales:[{...sale,lines:[{...sale.lines[0],unitPrice:10.5}]}]}),/invalid line/);
+  assert.throws(()=>validateShopLedger({...base,expenses:[{id:'e',amount:100.25,date:'2027-01-01',category:'rent',description:'rent'}]}),/expenses/);
+});
