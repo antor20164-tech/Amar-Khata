@@ -36,6 +36,11 @@ export default function ShopManagement() {
     try { setLedger(loadShopLedger(localStorage)); }
     catch(e) { setError(e instanceof Error ? e.message : 'ডেটা পড়া যায়নি'); }
   },[]);
+  useEffect(()=>{
+    const refreshFromCloud=()=>{try{setLedger(loadShopLedger(localStorage));setError('');setMessage('অন্য ডিভাইসের আপডেট সিঙ্ক হয়েছে');}catch(e){setError(e instanceof Error?e.message:'ক্লাউড ডেটা পড়া যায়নি');}};
+    window.addEventListener('amar-khata-cloud-updated',refreshFromCloud);
+    return ()=>window.removeEventListener('amar-khata-cloud-updated',refreshFromCloud);
+  },[]);
   const persist=(next:ShopLedger)=>{
     try { saveShopLedger(localStorage,next); setLedger(next); setError(''); setMessage('তথ্য সংরক্ষণ হয়েছে'); }
     catch(e) { setError(e instanceof Error ? e.message : 'সংরক্ষণ ব্যর্থ'); }
