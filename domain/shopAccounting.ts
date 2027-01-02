@@ -108,10 +108,12 @@ export function validateShopLedger(data: {
     if (s.discount !== undefined && (!Number.isSafeInteger(s.discount) || s.discount < 0 || s.discount > s.lines.reduce((n,l)=>n+l.quantity*l.unitPrice,0))) throw new Error('sales: invalid discount');
   }
   for (const r of data.purchaseReturns) {
+    if (r.settlement !== undefined && !['cash','due'].includes(r.settlement)) throw new Error('purchase returns: invalid settlement');
     if (!r.supplierId || !validDate(r.date)) throw new Error('purchase returns: invalid header');
     linesValid(r.lines,'purchase returns');
   }
   for (const r of data.saleReturns) {
+    if (r.settlement !== undefined && !['cash','due'].includes(r.settlement)) throw new Error('sales returns: invalid settlement');
     if (!r.customerId || !validDate(r.date) || !Array.isArray(r.lines) || !r.lines.length) throw new Error('sales returns: invalid header');
     for (const l of r.lines) if (!l.productId || !positive(l.quantity) || !money(l.refundUnitPrice) || !money(l.returnedUnitCost)) throw new Error('sales returns: invalid line');
   }
