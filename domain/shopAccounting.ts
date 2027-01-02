@@ -118,7 +118,9 @@ export function validateShopLedger(data: {
       const next = (allocated.get(key) ?? 0) + p.amount;
       const source = p.sourceType === 'sale' ? sales.get(p.sourceId) : purchases.get(p.sourceId);
       if (!source) throw new Error('payments: missing source invoice');
-      const cap = p.sourceType === 'sale' ? calculateSaleTotal(source as Sale) : calculatePurchaseTotal(source as Purchase);
+      const cap = p.sourceType === 'sale'
+        ? calculateSaleTotal(source as Sale) - data.saleReturns.filter(r=>r.saleId===p.sourceId).reduce((n,r)=>n+calculateSaleReturnTotal(r),0)
+        : calculatePurchaseTotal(source as Purchase) - data.purchaseReturns.filter(r=>r.purchaseId===p.sourceId).reduce((n,r)=>n+calculatePurchaseReturnTotal(r),0);
       if (next > cap) throw new Error('payments: allocation exceeds invoice total');
       allocated.set(key, next);
     }
