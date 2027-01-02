@@ -3,6 +3,8 @@
  * Money values are integer poisha. Functions never mutate the legacy ledger.
  */
 export type Id = string;
+export interface Category { id: Id; name: string; active: boolean }
+export interface Unit { id: Id; name: string; active: boolean }
 export interface Product { id: Id; name: string; categoryId: Id; unitId: Id; active: boolean }
 export interface PurchaseLine { productId: Id; quantity: number; unitCost: number }
 export interface SaleLine { productId: Id; quantity: number; unitPrice: number; unitCostAtSale: number }
@@ -52,7 +54,7 @@ function assertReturnCaps<T extends {id:string;lines:Array<{productId:string;qua
 
 /** Validate new shop-ledger data before it is persisted. */
 export function validateShopLedger(data: {
-  products: Product[]; purchases: Purchase[]; purchaseReturns: PurchaseReturn[];
+  products: Product[]; categories?: Category[]; units?: Unit[]; purchases: Purchase[]; purchaseReturns: PurchaseReturn[];
   sales: Sale[]; saleReturns: SaleReturn[]; adjustments: StockAdjustment[];
   payments: Payment[]; expenses: Expense[]; cashEntries?: CashEntry[];
 }): void {
@@ -60,6 +62,14 @@ export function validateShopLedger(data: {
     if (!Array.isArray(data[key])) throw new Error(key + ': expected array');
   }
   unique(data.products,'products');
+  const categories = data.categories ?? [];
+  const units = data.units ?? [];
+  unique(categories,'categories');
+  unique(units,'units');
+  for (const c of categories) if (typeof c.name !== 'string' || !c.name.trim() || typeof c.active !== 'boolean') throw new Error('categories: invalid category');
+  for (const u of units) if (typeof u.name !== 'string' || !u.name.trim() || typeof u.active !== 'boolean') throw new Error('units: invalid unit');
+  const categoryIds = new Set(categories.map(c => c.id));
+  const unitIds = new Set(units.map(u => u.id));
   unique(data.purchases,'purchases');
   unique(data.purchaseReturns,'purchase returns');
   unique(data.sales,'sales');
@@ -70,7 +80,7 @@ export function validateShopLedger(data: {
 
   const productIds = new Set(data.products.map(p => p.id));
   for (const p of data.products) {
-    if (typeof p.name !== 'string' || !p.name.trim() || !p.categoryId || !p.unitId || typeof p.active !== 'boolean') throw new Error('products: invalid product');
+    if (typeof p.name !== 'string' || !p.name.trim() || !p.categoryId || !p.unitId || typeof p.active !== 'boolean' || (categories.length > 0 && !categoryIds.has(p.categoryId)) || (units.length > 0 && !unitIds.has(p.unitId))) throw new Error('products: invalid product');
   }
   for (const p of data.purchases) {
     if (!p.supplierId || !validDate(p.date)) throw new Error('purchases: invalid header');
