@@ -79,6 +79,7 @@ export default function ShopManagement() {
     setQty('');setPrice('');setParty('');
   };
   const totalStock=useMemo(()=>ledger.products.reduce((n,p)=>n+stock(p.id),0),[ledger]);
+  const cashbookEntries=[...ledger.cashEntries,...ledger.payments.filter(p=>p.method==='cash').map(p=>({id:'payment:'+p.id,amount:p.amount,direction:p.direction,date:p.date,source:p.sourceType==='sale'?'ক্রেতার পেমেন্ট':p.sourceType==='purchase'?'সরবরাহকারী পেমেন্ট':p.sourceType,sourceId:p.id}))];
   return <div className="p-4 pb-28 space-y-4">
     <div className="bg-white rounded-2xl p-4 shadow-sm">
       <h2 className="text-xl font-black text-gray-800">স্মার্ট দোকান ব্যবস্থাপনা</h2>
@@ -148,7 +149,7 @@ export default function ShopManagement() {
       <input value={reason} onChange={e=>setReason(e.target.value)} placeholder="বিবরণ / উৎস" className="w-full border rounded-xl p-3"/>
       <input type="number" step="0.01" value={amount} onChange={e=>setAmount(e.target.value)} placeholder="টাকার পরিমাণ ৳" className="w-full border rounded-xl p-3"/>
       <button onClick={()=>{const v=money(Number(amount));if(!reason.trim()||!Number.isSafeInteger(v)||v<=0)return setError('সঠিক ক্যাশ এন্ট্রি দিন');const entry={id:generateId(),amount:v,direction:cashDirection,date:new Date().toISOString(),source:reason.trim(),sourceId:generateId()};persist({...ledger,cashEntries:[...ledger.cashEntries,entry]});setAmount('');setReason('');}}>ক্যাশ এন্ট্রি সংরক্ষণ</button>
-      <p className="text-sm">জমা: {formatCurrency(calculateCashbook(ledger.cashEntries).moneyIn/100)} · খরচ: {formatCurrency(calculateCashbook(ledger.cashEntries).moneyOut/100)} · ব্যালেন্স: {formatCurrency(calculateCashbook(ledger.cashEntries).balance/100)}</p><div className="divide-y">{ledger.cashEntries.map(x=><div key={x.id} className="py-2 flex justify-between text-sm"><span>{x.source}</span><b>{x.direction==='in'?'+':'−'}{formatCurrency(x.amount/100)}</b></div>)}</div>
+      <p className="text-sm">জমা: {formatCurrency(calculateCashbook(cashbookEntries).moneyIn/100)} · খরচ: {formatCurrency(calculateCashbook(cashbookEntries).moneyOut/100)} · ব্যালেন্স: {formatCurrency(calculateCashbook(cashbookEntries).balance/100)}</p><div className="divide-y">{ledger.cashEntries.map(x=><div key={x.id} className="py-2 flex justify-between text-sm"><span>{x.source}</span><b>{x.direction==='in'?'+':'−'}{formatCurrency(x.amount/100)}</b></div>)}</div>
     </section>}
     {tab==='summary'&&<section className="bg-white rounded-2xl p-4 space-y-3">
       <h3 className="font-black">দোকানের সারাংশ</h3>
