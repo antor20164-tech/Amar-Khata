@@ -9,12 +9,11 @@ alter table public.user_cloud_state force row level security;
 drop policy if exists "Users can read only their cloud state" on public.user_cloud_state;
 create policy "Users can read only their cloud state" on public.user_cloud_state for select to authenticated using (auth.uid() = user_id);
 drop policy if exists "Users can insert only their cloud state" on public.user_cloud_state;
-create policy "Users can insert only their cloud state" on public.user_cloud_state for insert to authenticated with check (auth.uid() = user_id);
 drop policy if exists "Users can update only their cloud state" on public.user_cloud_state;
-create policy "Users can update only their cloud state" on public.user_cloud_state for update to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id);
 revoke all on public.user_cloud_state from anon;
 revoke all on public.user_cloud_state from authenticated;
-grant select, insert, update on public.user_cloud_state to authenticated;
+-- Clients may read their row; all writes must pass through the atomic RPC.
+grant select on public.user_cloud_state to authenticated;
 create or replace function public.save_my_cloud_state(expected_revision bigint, new_payload jsonb)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare v_user_id uuid := auth.uid(); v_row public.user_cloud_state%rowtype;
