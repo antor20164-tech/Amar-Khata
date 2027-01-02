@@ -722,9 +722,11 @@ const App: React.FC = () => {
       <div id="pdf-capture-area" ref={pdfCaptureRef} className="no-print invisible fixed -left-[9999px]">
         {activeCustomer && <ReportTemplate customer={activeCustomer} />}
       </div>
-      {activeCustomer && (
+      {(activeCustomer || view === 'reports') && (
         <div className="print-only p-8 bg-white text-black min-h-screen">
-          <ReportTemplate customer={activeCustomer} />
+          {activeCustomer
+            ? <ReportTemplate customer={activeCustomer} />
+            : customerSummaries.map(customer => <ReportTemplate key={customer.id} customer={customer} />)}
         </div>
       )}
 
@@ -1020,8 +1022,9 @@ const App: React.FC = () => {
 
               <div className="bg-blue-50 p-6 rounded-[2rem] text-center border border-blue-100">
                 <div className="flex items-center justify-center gap-2 text-blue-800 font-black text-sm mb-1">
-                  <CheckCircle2 size={16} /> সব তথ্য সংরক্ষিত আছে
+                  <Database size={16} /> তথ্য এই ডিভাইসে সংরক্ষিত
                 </div>
+                <p className="text-xs text-blue-700 mb-2">ক্লাউড সিঙ্ক চালু নেই। নিয়মিত ব্যাকআপ ডাউনলোড করে রাখুন।</p>
                 <p className="text-[10px] text-blue-400 font-bold tracking-widest uppercase">ভার্সন {APP_VERSION}</p>
               </div>
             </div>
