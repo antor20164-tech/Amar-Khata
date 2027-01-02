@@ -3,7 +3,12 @@ import {getSupabase,isCloudConfigured,loadMyCloudState,saveMyCloudState} from '.
 import {payloadHasData,readLocalCloudPayload,validateCloudPayload,cloudPayloadFingerprint,type CloudPayload} from './cloudSync';
 type Choice={cloud:any;local:CloudPayload;reason:'initial'|'concurrent'};
 const encode=(v:unknown)=>cloudPayloadFingerprint(v);
-function applyPayload(p:CloudPayload){for(const [k,v] of Object.entries(p.records)){if(v==null)localStorage.removeItem(k);else localStorage.setItem(k,v);}window.dispatchEvent(new Event('amar-khata-cloud-updated'));}
+function applyPayload(p:CloudPayload){
+ const keys=Object.keys(p.records),before=new Map(keys.map(k=>[k,localStorage.getItem(k)]));
+ try{for(const [k,v] of Object.entries(p.records)){if(v==null)localStorage.removeItem(k);else localStorage.setItem(k,v);}}
+ catch(error){for(const k of keys){try{const old=before.get(k);if(old===null)localStorage.removeItem(k);else if(old!==undefined)localStorage.setItem(k,old);}catch(rollbackError){console.error('Cloud restore rollback failed',k,rollbackError);}}throw error;}
+ window.dispatchEvent(new Event('amar-khata-cloud-updated'));
+}
 export default function CloudAuthGate({children}:{children:React.ReactNode}){
  const configured=isCloudConfigured(),[session,setSession]=useState<any>(null),[checking,setChecking]=useState(configured),[email,setEmail]=useState(''),[password,setPassword]=useState(''),[signup,setSignup]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[ready,setReady]=useState(!configured),[revision,setRevision]=useState(0),[lastSynced,setLastSynced]=useState<string|null>(null),[choice,setChoice]=useState<Choice|null>(null);
  const baseline=useRef(''),revisionRef=useRef(0),pollLock=useRef(false),bootstrapped=useRef(false);
