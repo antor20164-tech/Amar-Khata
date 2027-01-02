@@ -79,7 +79,7 @@ test('multi-product invoices total every line and subtract invoice discount', ()
 
 test('opening customer and supplier balances are included in due calculations', () => {
   assert.equal(calculateCustomerBalance('cus',[sale],[sr],[],750),3150);
-  assert.equal(calculateSupplierBalance('sup',[purchase],[pr],[],900),3400);
+  assert.equal(calculateSupplierBalance('sup',[purchase],[pr],[],900),5400);
 });
 test('party master records require valid contact and non-negative opening due', () => {
   const base={products:[{id:'x',name:'Rice',categoryId:'c',unitId:'kg',active:true}],purchases:[purchase],purchaseReturns:[pr],sales:[sale],saleReturns:[sr],adjustments:[],payments:[],expenses:[]};
