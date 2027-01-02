@@ -33,7 +33,7 @@ export default function CloudAuthGate({children}:{children:React.ReactNode}){
   const id=window.setInterval(()=>void tick(),5000);return()=>{stopped=true;window.clearInterval(id);};
  },[session,ready,choice,adopt]);
  const downloadBackup=()=>{
-  const blob=new Blob([JSON.stringify(readLocalCloudPayload(localStorage),null,2)],{type:'application/json'});
+  const blob=new Blob([JSON.stringify({exportedAt:new Date().toISOString(),deviceSnapshot:readLocalCloudPayload(localStorage),cloudSnapshot:choice?{revision:choice.cloud.revision,payload:choice.cloud.payload,updatedAt:choice.cloud.updatedAt}:null},null,2)],{type:'application/json'});
   const url=URL.createObjectURL(blob),link=document.createElement('a');
   link.href=url;link.download='amar-khata-cloud-conflict-backup-'+new Date().toISOString().slice(0,10)+'.json';
   document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url);
