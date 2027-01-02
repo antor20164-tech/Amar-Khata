@@ -52,3 +52,10 @@ test('invoice payments cannot exceed the source invoice total', () => {
   const overpaid=[{id:'pay1',partyId:'cus',amount:3201,date:'2027-01-05',direction:'in',method:'cash',sourceType:'sale',sourceId:'s1'}];
   assert.throws(()=>validateShopLedger({...base,payments:overpaid}),/exceeds invoice total/);
 });
+
+
+test('invoice payment cap is reduced by linked returns', () => {
+  const base={products:[{id:'x',name:'Rice',categoryId:'c',unitId:'kg',active:true}],purchases:[purchase],purchaseReturns:[pr],sales:[sale],saleReturns:[sr],adjustments:[],expenses:[]};
+  const paidAfterReturn=[{id:'pay1',partyId:'cus',amount:2401,date:'2027-01-05',direction:'in',method:'cash',sourceType:'sale',sourceId:'s1'}];
+  assert.throws(()=>validateShopLedger({...base,payments:paidAfterReturn}),/exceeds invoice total/);
+});
