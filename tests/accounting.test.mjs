@@ -46,3 +46,9 @@ test('monetary inputs must be safe integer poisha values', () => {
   assert.throws(()=>validateShopLedger({...base,sales:[{...sale,lines:[{...sale.lines[0],unitPrice:10.5}]}]}),/invalid line/);
   assert.throws(()=>validateShopLedger({...base,expenses:[{id:'e',amount:100.25,date:'2027-01-01',category:'rent',description:'rent'}]}),/expenses/);
 });
+
+test('invoice payments cannot exceed the source invoice total', () => {
+  const base={products:[{id:'x',name:'Rice',categoryId:'c',unitId:'kg',active:true}],purchases:[purchase],purchaseReturns:[pr],sales:[sale],saleReturns:[sr],adjustments:[],expenses:[]};
+  const overpaid=[{id:'pay1',partyId:'cus',amount:3201,date:'2027-01-05',direction:'in',method:'cash',sourceType:'sale',sourceId:'s1'}];
+  assert.throws(()=>validateShopLedger({...base,payments:overpaid}),/exceeds invoice total/);
+});
