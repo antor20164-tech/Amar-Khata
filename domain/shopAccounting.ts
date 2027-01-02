@@ -111,6 +111,18 @@ export function validateShopLedger(data: {
     } else if (p.sourceType === 'customer' && p.direction !== 'in') throw new Error('payments: invalid customer payment');
     else if (p.sourceType === 'supplier' && p.direction !== 'out') throw new Error('payments: invalid supplier payment');
   }
+  const allocated = new Map<string, number>();
+  for (const p of data.payments) {
+    if (p.sourceType === 'sale' || p.sourceType === 'purchase') {
+      const key = p.sourceType + ':' + p.sourceId;
+      const next = (allocated.get(key) ?? 0) + p.amount;
+      const source = p.sourceType === 'sale' ? sales.get(p.sourceId) : purchases.get(p.sourceId);
+      if (!source) throw new Error('payments: missing source invoice');
+      const cap = p.sourceType === 'sale' ? calculateSaleTotal(source as Sale) : calculatePurchaseTotal(source as Purchase);
+      if (next > cap) throw new Error('payments: allocation exceeds invoice total');
+      allocated.set(key, next);
+    }
+  }
   for (const e of data.expenses) if (!money(e.amount) || !validDate(e.date) || typeof e.category !== 'string' || !e.category.trim()) throw new Error('expenses: invalid record');
   for (const docs of [data.purchases,data.purchaseReturns,data.sales,data.saleReturns]) {
     for (const doc of docs) for (const line of doc.lines) if (!productIds.has(line.productId)) throw new Error('document references unknown product');
