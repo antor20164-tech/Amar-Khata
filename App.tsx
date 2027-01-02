@@ -191,6 +191,15 @@ const App: React.FC = () => {
   const pdfCaptureRef = useRef<HTMLDivElement>(null);
   // Guard against rapid repeated form submissions before React re-renders.
   const transactionSubmitLock = useRef(false);
+  // Keep the last successfully persisted snapshot so failed writes cannot leave
+  // the visible React state ahead of the durable browser ledger.
+  const lastPersistedData = useRef<{
+    customers: Customer[];
+    transactions: Transaction[];
+    securityPin: string;
+    businessProfile: BusinessProfile;
+  } | null>(null);
+  const skipNextSaveRef = useRef(false);
 
   // Modals
   const [showTransactionModal, setShowTransactionModal] = useState<'due' | 'payment' | null>(null);
@@ -250,7 +259,15 @@ const App: React.FC = () => {
       setCustomers(parsedCustomers);
       setTransactions(parsedTransactions);
       if (savedPin) setSecurityPin(savedPin);
-      setBusinessProfile(prev => ({ ...prev, ...parsedProfile }));
+      const hydratedProfile = { ...businessProfile, ...parsedProfile } as BusinessProfile;
+      const hydratedPin = savedPin || securityPin;
+      setBusinessProfile(hydratedProfile);
+      lastPersistedData.current = {
+        customers: parsedCustomers,
+        transactions: parsedTransactions,
+        securityPin: hydratedPin,
+        businessProfile: hydratedProfile,
+      };
       
       console.log(`Amar Khata ${APP_VERSION} initialized. Data loaded successfully.`);
       setIsDataLoaded(true);
@@ -264,6 +281,10 @@ const App: React.FC = () => {
   useEffect(() => {
     // Never persist the initial empty React state before local data has loaded.
     if (!isDataLoaded) return;
+    if (skipNextSaveRef.current) {
+      skipNextSaveRef.current = false;
+      return;
+    }
     const keys = [
       'khata_customers',
       'khata_transactions',
@@ -281,6 +302,7 @@ const App: React.FC = () => {
       localStorage.setItem('khata_pin', securityPin);
       localStorage.setItem('khata_profile', JSON.stringify(businessProfile));
       localStorage.setItem('khata_db_version', APP_VERSION);
+      lastPersistedData.current = { customers, transactions, securityPin, businessProfile };
     } catch (e) {
       for (const key of keys) {
         try {
@@ -291,8 +313,16 @@ const App: React.FC = () => {
           console.error('Failed to roll back local storage key', key, rollbackError);
         }
       }
+      const persisted = lastPersistedData.current;
+      if (persisted) {
+        skipNextSaveRef.current = true;
+        setCustomers(persisted.customers);
+        setTransactions(persisted.transactions);
+        setSecurityPin(persisted.securityPin);
+        setBusinessProfile(persisted.businessProfile);
+      }
       console.error('Failed to save Amar Khata data', e);
-      showToast('ডাটা সংরক্ষণ করা যায়নি। আগের তথ্য ফিরিয়ে রাখার চেষ্টা করা হয়েছে।', 'error');
+      showToast('ডাটা সংরক্ষণ করা যায়নি। সর্বশেষ সংরক্ষিত তথ্য দেখানো হচ্ছে।', 'error');
     }
   }, [isDataLoaded, customers, transactions, securityPin, businessProfile]);
 
