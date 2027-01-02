@@ -29,15 +29,27 @@ function validate(ledger: ShopLedger): void {
   if (!ledger || ledger.schemaVersion !== 1) throw new Error('Unsupported shop ledger version');
   if (!Array.isArray(ledger.cashEntries)) ledger.cashEntries = [];
   if (!Array.isArray(ledger.parties)) ledger.parties = [];
-  // Migrate legacy free-text party references to stable master IDs, preserving invoice/payment links.
-  const ensureParty = (id: string, type: 'customer'|'supplier') => {
-    if (id && !ledger.parties.some(p => p.id === id)) ledger.parties.push({id,type,name:id,phone:'',address:'',openingBalance:0,active:true});
+  // Migrate legacy free-text party references into type-safe stable master IDs.
+  const partyIdMap = new Map<string,string>();
+  const ensureParty = (legacyId: string, type: 'customer'|'supplier') => {
+    if (!legacyId) return legacyId;
+    const key = type + ':' + legacyId;
+    if (partyIdMap.has(key)) return partyIdMap.get(key)!;
+    const existing = ledger.parties.find(p => p.id === legacyId && p.type === type);
+    if (existing) { partyIdMap.set(key, existing.id); return existing.id; }
+    const id = 'legacy-' + type + ':' + encodeURIComponent(legacyId);
+    if (!ledger.parties.some(p => p.id === id)) ledger.parties.push({id,type,name:legacyId,phone:'',address:'',openingBalance:0,active:true});
+    partyIdMap.set(key,id);
+    return id;
   };
-  for (const doc of ledger.sales ?? []) ensureParty(doc.customerId,'customer');
-  for (const doc of ledger.saleReturns ?? []) ensureParty(doc.customerId,'customer');
-  for (const doc of ledger.purchases ?? []) ensureParty(doc.supplierId,'supplier');
-  for (const doc of ledger.purchaseReturns ?? []) ensureParty(doc.supplierId,'supplier');
-  for (const payment of ledger.payments ?? []) if (payment.sourceType === 'customer' || payment.sourceType === 'sale') ensureParty(payment.partyId,'customer'); else ensureParty(payment.partyId,'supplier');
+  for (const doc of ledger.sales ?? []) doc.customerId = ensureParty(doc.customerId,'customer');
+  for (const doc of ledger.saleReturns ?? []) doc.customerId = ensureParty(doc.customerId,'customer');
+  for (const doc of ledger.purchases ?? []) doc.supplierId = ensureParty(doc.supplierId,'supplier');
+  for (const doc of ledger.purchaseReturns ?? []) doc.supplierId = ensureParty(doc.supplierId,'supplier');
+  for (const payment of ledger.payments ?? []) {
+    const type = payment.sourceType === 'customer' || payment.sourceType === 'sale' ? 'customer' : 'supplier';
+    payment.partyId = ensureParty(payment.partyId,type);
+  }
   // Backfill master records for existing products without changing their IDs.
   if (!Array.isArray(ledger.categories)) ledger.categories = [];
   if (!Array.isArray(ledger.units)) ledger.units = [];
