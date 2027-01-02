@@ -1,8 +1,10 @@
-import { validateShopLedger, type Product, type Purchase, type PurchaseReturn, type Sale, type SaleReturn, type StockAdjustment, type Payment, type Expense, type CashEntry } from './shopAccounting.ts';
+import { validateShopLedger, type Product, type Purchase, type PurchaseReturn, type Sale, type SaleReturn, type StockAdjustment, type Payment, type Expense, type CashEntry, type Category, type Unit } from './shopAccounting.ts';
 
 export interface ShopLedger {
   schemaVersion: 1;
   products: Product[];
+  categories: Category[];
+  units: Unit[];
   purchases: Purchase[];
   purchaseReturns: PurchaseReturn[];
   sales: Sale[];
@@ -20,11 +22,20 @@ export interface StorageLike {
 export const SHOP_LEDGER_STORAGE_KEY = 'amar_khata_shop_ledger_v1';
 
 export function emptyShopLedger(): ShopLedger {
-  return { schemaVersion: 1, products: [], purchases: [], purchaseReturns: [], sales: [], saleReturns: [], adjustments: [], payments: [], expenses: [], cashEntries: [] };
+  return { schemaVersion: 1, products: [], categories: [{id:'cat-general',name:'সাধারণ',active:true}], units: [{id:'unit-piece',name:'পিস',active:true}], purchases: [], purchaseReturns: [], sales: [], saleReturns: [], adjustments: [], payments: [], expenses: [], cashEntries: [] };
 }
 function validate(ledger: ShopLedger): void {
   if (!ledger || ledger.schemaVersion !== 1) throw new Error('Unsupported shop ledger version');
   if (!Array.isArray(ledger.cashEntries)) ledger.cashEntries = [];
+  // Backfill master records for existing products without changing their IDs.
+  if (!Array.isArray(ledger.categories)) ledger.categories = [];
+  if (!Array.isArray(ledger.units)) ledger.units = [];
+  for (const p of ledger.products ?? []) {
+    if (!ledger.categories.some(c => c.id === p.categoryId)) ledger.categories.push({id:p.categoryId,name:p.categoryId,active:true});
+    if (!ledger.units.some(u => u.id === p.unitId)) ledger.units.push({id:p.unitId,name:p.unitId,active:true});
+  }
+  if (ledger.categories.length === 0) ledger.categories.push({id:'cat-general',name:'সাধারণ',active:true});
+  if (ledger.units.length === 0) ledger.units.push({id:'unit-piece',name:'পিস',active:true});
   validateShopLedger(ledger);
 }
 
@@ -36,7 +47,6 @@ export function loadShopLedger(storage: StorageLike): ShopLedger {
   try { parsed = JSON.parse(raw); } catch { throw new Error('Shop ledger data is unreadable; original storage was left untouched'); }
   validate(parsed as ShopLedger);
   const migrated = parsed as ShopLedger;
-  if (!Array.isArray(migrated.cashEntries)) migrated.cashEntries = [];
   return migrated;
 }
 
