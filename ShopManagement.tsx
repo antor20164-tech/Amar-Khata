@@ -36,6 +36,11 @@ export default function ShopManagement() {
   };
   const stock=(id:string)=>calculateStock(id,ledger);
   const selected=ledger.products.find(p=>p.id===productId);
+  const paymentSource=paymentKind==='sale'?ledger.sales.find(d=>d.id===sourceId):ledger.purchases.find(d=>d.id===sourceId);
+  const paymentGross=paymentSource?paymentSource.lines.reduce((n,l)=>n+l.quantity*('unitPrice' in l?l.unitPrice:l.unitCost),0):0;
+  const paymentReturns=paymentKind==='sale'?ledger.saleReturns.filter(r=>r.saleId===sourceId).reduce((n,r)=>n+r.lines.reduce((m,l)=>m+l.quantity*l.refundUnitPrice,0),0):ledger.purchaseReturns.filter(r=>r.purchaseId===sourceId).reduce((n,r)=>n+r.lines.reduce((m,l)=>m+l.quantity*l.unitCost,0),0);
+  const paymentPaid=ledger.payments.filter(p=>p.sourceId===sourceId&&p.sourceType===paymentKind).reduce((n,p)=>n+p.amount,0);
+  const paymentDue=Math.max(0,paymentGross-paymentReturns-paymentPaid);
   const tabs:[Tab,string][]=[['products','পণ্য'],['stock','স্টক'],['purchase','ক্রয়'],['sale','বিক্রয়'],['payments','পেমেন্ট'],['returns','রিটার্ন'],['expense','খরচ'],['cash','ক্যাশবুক'],['summary','রিপোর্ট']];
   const addProduct=(e:React.FormEvent)=>{
     e.preventDefault();
@@ -116,6 +121,7 @@ export default function ShopManagement() {
       <select value={paymentKind} onChange={e=>setPaymentKind(e.target.value as 'sale'|'purchase')} className="w-full border rounded-xl p-3"><option value="sale">ক্রেতার জমা</option><option value="purchase">সরবরাহকারীকে পরিশোধ</option></select>
       <select value={sourceId} onChange={e=>setSourceId(e.target.value)} className="w-full border rounded-xl p-3"><option value="">ইনভয়েস নির্বাচন</option>{(paymentKind==='sale'?ledger.sales:ledger.purchases).map(d=><option key={d.id} value={d.id}>{'customerId' in d ? d.customerId : d.supplierId} · {new Date(d.date).toLocaleDateString('bn-BD')}</option>)}</select>
       <input type="number" step="0.01" value={amount} onChange={e=>setAmount(e.target.value)} placeholder="পেমেন্টের পরিমাণ ৳" className="w-full border rounded-xl p-3"/>
+      {paymentSource&&<p className="text-sm text-blue-700">ইনভয়েসের বাকি: {formatCurrency(paymentDue/100)}</p>}
       <button onClick={()=>{const v=money(Number(amount));const sale=paymentKind==='sale'?ledger.sales.find(x=>x.id===sourceId):undefined;const purchase=paymentKind==='purchase'?ledger.purchases.find(x=>x.id===sourceId):undefined;const partyId=sale?.customerId??purchase?.supplierId;if(!partyId||!Number.isSafeInteger(v)||v<=0)return setError('ইনভয়েস ও পেমেন্টের পরিমাণ দিন');const payment={id:generateId(),partyId,amount:v,date:new Date().toISOString(),direction:paymentKind==='sale'?'in' as const:'out' as const,method:'cash' as const,sourceType:paymentKind,sourceId};persist({...ledger,payments:[...ledger.payments,payment]});setAmount('');}}>পেমেন্ট সংরক্ষণ</button>
       <p className="text-xs text-gray-500">একই ইনভয়েসে একাধিক আংশিক পেমেন্ট যোগ করা যায়। বাকি হিসাব ইনভয়েসের মোট থেকে পেমেন্ট বাদ দিয়ে নির্ণয় করা হয়।</p>
     </section>}
