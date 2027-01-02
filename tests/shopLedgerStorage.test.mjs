@@ -61,3 +61,21 @@ test('older shop ledgers migrate with an empty cashbook', () => {
   storage.setItem(SHOP_LEDGER_STORAGE_KEY, JSON.stringify(older));
   assert.deepEqual(loadShopLedger(storage).cashEntries, []);
 });
+
+
+test('legacy shop products get category and unit master records without changing their IDs', () => {
+  const storage = new MemoryStorage();
+  const legacy = { schemaVersion:1, products:[{id:'x',name:'Rice',categoryId:'চাল',unitId:'কেজি',active:true}], purchases:[],purchaseReturns:[],sales:[],saleReturns:[],adjustments:[],payments:[],expenses:[] };
+  storage.setItem(SHOP_LEDGER_STORAGE_KEY, JSON.stringify(legacy));
+  const loaded = loadShopLedger(storage);
+  assert.deepEqual(loaded.categories, [{id:'চাল',name:'চাল',active:true}]);
+  assert.deepEqual(loaded.units, [{id:'কেজি',name:'কেজি',active:true}]);
+  assert.equal(loaded.products[0].categoryId, 'চাল');
+  assert.equal(loaded.products[0].unitId, 'কেজি');
+});
+
+test('empty shop ledger starts with one active default category and unit', () => {
+  const ledger = emptyShopLedger();
+  assert.equal(ledger.categories.some(x=>x.active), true);
+  assert.equal(ledger.units.some(x=>x.active), true);
+});
