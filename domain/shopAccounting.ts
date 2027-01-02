@@ -27,11 +27,11 @@ export interface CashEntry { id: Id; amount: number; direction: 'in' | 'out'; da
 
 const finitePositive = (n: number) => Number.isFinite(n) && n > 0;
 const validMoney = (n: number) => Number.isSafeInteger(n) && n > 0;
-const assertReturnCaps = <T extends {id:string; lines:Array<{productId:string;quantity:number}>}>(sources:T[], returns:Array<{[key:string]:any; lines:Array<{productId:string;quantity:number}>}>, sourceKey:'purchaseId'|'saleId', label:string) => {
+const assertReturnCaps = <T extends {id:string; lines:Array<{productId:string;quantity:number}>}, R extends {lines:Array<{productId:string;quantity:number}>}>(sources:T[], returns:R[], getSourceId:(ret:R)=>string, label:string) => {
   const sourceById = new Map(sources.map(source => [source.id, source]));
   const returned = new Map<string, number>();
   for (const ret of returns) {
-    const sourceId = ret[sourceKey] as string;
+    const sourceId = getSourceId(ret);
     const source = sourceById.get(sourceId);
     if (!source) throw new Error(label + ': missing source');
     for (const line of ret.lines) {
@@ -144,7 +144,7 @@ export function calculateCashbook(entries: CashEntry[]): { moneyIn: number; mone
   assertUniqueIds(entries, 'cashbook');
   const moneyIn = entries.filter(e => e.direction === 'in').reduce((n, e) => n + e.amount, 0);
   const moneyOut = entries.filter(e => e.direction === 'out').reduce((n, e) => n + e.amount, 0);
-  if (entries.some(e => !finitePositive(e.amount) || !validDate(e.date))) throw new Error('cashbook: invalid entry');
+  if (entries.some(e => !validMoney(e.amount) || !validDate(e.date) || !['in','out'].includes(e.direction) || !e.sourceId || !e.source)) throw new Error('cashbook: invalid entry');
   return { moneyIn, moneyOut, balance: moneyIn - moneyOut };
 }
 
