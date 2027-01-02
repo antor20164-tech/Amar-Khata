@@ -59,3 +59,7 @@ test('invoice payment cap is reduced by linked returns', () => {
   const paidAfterReturn=[{id:'pay1',partyId:'cus',amount:2401,date:'2027-01-05',direction:'in',method:'cash',sourceType:'sale',sourceId:'s1'}];
   assert.throws(()=>validateShopLedger({...base,payments:paidAfterReturn}),/exceeds invoice total/);
 });
+test('ledger rejects adjustments that would make stock negative', () => {
+  const base={products:[{id:'x',name:'Rice',categoryId:'c',unitId:'kg',active:true}],purchases:[purchase],purchaseReturns:[pr],sales:[sale],saleReturns:[sr],adjustments:[],payments:[],expenses:[]};
+  assert.throws(()=>validateShopLedger({...base,adjustments:[{id:'a',productId:'x',quantityDelta:-6,reason:'correction',date:'2027-01-06'}]}),/negative/);
+});
