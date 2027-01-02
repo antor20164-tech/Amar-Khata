@@ -131,6 +131,10 @@ export function validateShopLedger(data: {
   for (const docs of [data.purchases,data.purchaseReturns,data.sales,data.saleReturns]) {
     for (const doc of docs) for (const line of doc.lines) if (!productIds.has(line.productId)) throw new Error('document references unknown product');
   }
+  for (const product of data.products) {
+    const stock = calculateStock(product.id, data);
+    if (!Number.isFinite(stock) || stock < 0) throw new Error('stock: transaction would make inventory negative');
+  }
 }
 
 export function calculateStock(productId:Id,data:{purchases:Purchase[];purchaseReturns:PurchaseReturn[];sales:Sale[];saleReturns:SaleReturn[];adjustments:StockAdjustment[]}):number {
