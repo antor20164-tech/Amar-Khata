@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CLOUD_SYNC_KEYS, readLocalCloudPayload, validateCloudPayload, payloadHasData } from '../cloud/cloudSync.ts';
+import { CLOUD_SYNC_KEYS, readLocalCloudPayload, validateCloudPayload, payloadHasData, cloudPayloadFingerprint } from '../cloud/cloudSync.ts';
 
 class Store {
   values = new Map();
@@ -32,4 +32,16 @@ test('cloud payload accepts known ledger keys and normalizes absent keys', () =>
   assert.equal(payload.records.amar_khata_shop_ledger_v1, null);
   assert.equal(payloadHasData(payload), false);
   assert.equal(payloadHasData(validateCloudPayload({schemaVersion:1,records:{khata_customers:'[1]'}})), true);
+});
+
+test('cloud fingerprint ignores JSON object key ordering', () => {
+  const a = {schemaVersion:1,records:{khata_customers:'[]',khata_transactions:'[]'}};
+  const b = {records:{khata_transactions:'[]',khata_customers:'[]'},schemaVersion:1};
+  assert.equal(cloudPayloadFingerprint(a), cloudPayloadFingerprint(b));
+});
+
+test('default empty shop ledger and version metadata are not treated as user data', () => {
+  const emptyLedger = JSON.stringify({schemaVersion:1,products:[],parties:[],purchases:[],purchaseReturns:[],sales:[],saleReturns:[],adjustments:[],payments:[],expenses:[],cashEntries:[],categories:[{id:'cat-general'}],units:[{id:'unit-piece'}]});
+  const payload = validateCloudPayload({schemaVersion:1,records:{khata_db_version:'1.2.0',khata_customers:'[]',khata_transactions:'[]',khata_profile:'{}',amar_khata_shop_ledger_v1:emptyLedger}});
+  assert.equal(payloadHasData(payload), false);
 });
