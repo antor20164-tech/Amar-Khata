@@ -9,5 +9,26 @@ export function validateCloudPayload(value:unknown):CloudPayload{
  const c=value as Partial<CloudPayload>; if(c.schemaVersion!==1||!c.records||typeof c.records!=='object'||Array.isArray(c.records))throw new Error('INVALID_CLOUD_PAYLOAD');
  const records:CloudPayload['records']={}; for(const key of CLOUD_SYNC_KEYS){const v=c.records[key];if(v!==undefined&&v!==null&&typeof v!=='string')throw new Error('INVALID_CLOUD_RECORD');if(typeof v==='string'&&v.length>4_000_000)throw new Error('CLOUD_RECORD_TOO_LARGE');records[key]=v??null;} return {schemaVersion:1,records};
 }
-export function payloadHasData(p:CloudPayload):boolean{return Object.values(p.records).some(v=>v!==null&&v!==undefined&&v!=='[]'&&v!=='{}');}
+export function payloadHasData(p:CloudPayload):boolean {
+ for(const key of CLOUD_SYNC_KEYS){
+  const raw=p.records[key]; if(!raw)continue;
+  if(key==='khata_db_version')continue;
+  try{
+   const value=JSON.parse(raw);
+   if(key==='khata_customers'||key==='khata_transactions'){if(Array.isArray(value)&&value.length>0)return true;continue;}
+   if(key==='khata_profile'){if(value&&typeof value==='object'&&Object.values(value).some(v=>typeof v==='string'&&v.trim()!==''&&v!=='আমার খাতা'))return true;continue;}
+   if(key==='amar_khata_shop_ledger_v1'){
+    if(!value||typeof value!=='object')return true;
+    if(['products','parties','purchases','purchaseReturns','sales','saleReturns','adjustments','payments','expenses','cashEntries'].some(k=>Array.isArray(value[k])&&value[k].length>0))return true;
+    continue;
+   }
+  }catch{return true;}
+ }
+ return false;
+}
+export function cloudPayloadFingerprint(value:unknown):string {
+ const p=validateCloudPayload(value);
+ const records=Object.fromEntries([...CLOUD_SYNC_KEYS].sort().map(key=>[key,p.records[key]??null]));
+ return JSON.stringify({schemaVersion:1,records});
+}
 export function snapshotIsSame(a:CloudSnapshot|null,b:CloudSnapshot|null):boolean{return a?.revision===b?.revision;}
