@@ -1,4 +1,4 @@
-import { validateShopLedger, type Product, type Purchase, type PurchaseReturn, type Sale, type SaleReturn, type StockAdjustment, type Payment, type Expense } from './shopAccounting.ts';
+import { validateShopLedger, type Product, type Purchase, type PurchaseReturn, type Sale, type SaleReturn, type StockAdjustment, type Payment, type Expense, type CashEntry } from './shopAccounting.ts';
 
 export interface ShopLedger {
   schemaVersion: 1;
@@ -10,6 +10,7 @@ export interface ShopLedger {
   adjustments: StockAdjustment[];
   payments: Payment[];
   expenses: Expense[];
+  cashEntries: CashEntry[];
 }
 export interface StorageLike {
   getItem(key: string): string | null;
@@ -19,10 +20,11 @@ export interface StorageLike {
 export const SHOP_LEDGER_STORAGE_KEY = 'amar_khata_shop_ledger_v1';
 
 export function emptyShopLedger(): ShopLedger {
-  return { schemaVersion: 1, products: [], purchases: [], purchaseReturns: [], sales: [], saleReturns: [], adjustments: [], payments: [], expenses: [] };
+  return { schemaVersion: 1, products: [], purchases: [], purchaseReturns: [], sales: [], saleReturns: [], adjustments: [], payments: [], expenses: [], cashEntries: [] };
 }
 function validate(ledger: ShopLedger): void {
   if (!ledger || ledger.schemaVersion !== 1) throw new Error('Unsupported shop ledger version');
+  if (!Array.isArray(ledger.cashEntries)) ledger.cashEntries = [];
   validateShopLedger(ledger);
 }
 
@@ -33,7 +35,9 @@ export function loadShopLedger(storage: StorageLike): ShopLedger {
   let parsed: unknown;
   try { parsed = JSON.parse(raw); } catch { throw new Error('Shop ledger data is unreadable; original storage was left untouched'); }
   validate(parsed as ShopLedger);
-  return parsed as ShopLedger;
+  const migrated = parsed as ShopLedger;
+  if (!Array.isArray(migrated.cashEntries)) migrated.cashEntries = [];
+  return migrated;
 }
 
 /** Validates before writing and restores the previous value if the write fails. */
