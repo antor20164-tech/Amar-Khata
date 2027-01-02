@@ -20,7 +20,7 @@ returns jsonb language plpgsql security definer set search_path = '' as $$
 declare v_user_id uuid := auth.uid(); v_row public.user_cloud_state%rowtype;
 begin
  if v_user_id is null then raise exception 'authentication required' using errcode = '28000'; end if;
- if new_payload is null or jsonb_typeof(new_payload) <> 'object' or new_payload->>'schemaVersion' <> '1' or jsonb_typeof(new_payload->'records') <> 'object' or pg_column_size(new_payload) > 5000000 then raise exception 'invalid or oversized payload' using errcode = '22023'; end if;
+ if new_payload is null or jsonb_typeof(new_payload) <> 'object' or new_payload->>'schemaVersion' is distinct from '1' or jsonb_typeof(new_payload->'records') is distinct from 'object' or pg_column_size(new_payload) > 5000000 then raise exception 'invalid or oversized payload' using errcode = '22023'; end if;
  insert into public.user_cloud_state(user_id,revision,payload,updated_at) values(v_user_id,0,'{}'::jsonb,now()) on conflict(user_id) do nothing;
  select * into v_row from public.user_cloud_state where user_id=v_user_id for update;
  if v_row.revision <> expected_revision then
