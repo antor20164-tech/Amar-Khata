@@ -82,6 +82,17 @@ export function validateShopLedger(data: {
   unique(data.payments,'payments');
   unique(data.expenses,'expenses');
 
+  if (parties.length) {
+    const partyMap = new Map(parties.map(p => [p.id,p]));
+    for (const sale of data.sales) if (partyMap.get(sale.customerId)?.type !== 'customer') throw new Error('sales: customer master record missing');
+    for (const purchase of data.purchases) if (partyMap.get(purchase.supplierId)?.type !== 'supplier') throw new Error('purchases: supplier master record missing');
+    for (const ret of data.saleReturns) if (partyMap.get(ret.customerId)?.type !== 'customer') throw new Error('sales returns: customer master record missing');
+    for (const ret of data.purchaseReturns) if (partyMap.get(ret.supplierId)?.type !== 'supplier') throw new Error('purchase returns: supplier master record missing');
+    for (const payment of data.payments) {
+      const expected = payment.sourceType === 'sale' || payment.sourceType === 'customer' ? 'customer' : 'supplier';
+      if (partyMap.get(payment.partyId)?.type !== expected) throw new Error('payments: party master record missing');
+    }
+  }
   const productIds = new Set(data.products.map(p => p.id));
   for (const p of data.products) {
     if (typeof p.name !== 'string' || !p.name.trim() || !p.categoryId || !p.unitId || typeof p.active !== 'boolean' || (categories.length > 0 && !categoryIds.has(p.categoryId)) || (units.length > 0 && !unitIds.has(p.unitId))) throw new Error('products: invalid product');
