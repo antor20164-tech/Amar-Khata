@@ -3,9 +3,10 @@ import { emptyShopLedger, loadShopLedger, saveShopLedger, type ShopLedger } from
 import { calculateStock, calculateProfitLoss, calculateCashbook } from './domain/shopAccounting';
 import { generateId, formatCurrency } from './utils/formatters';
 import CatalogManagement from './CatalogManagement';
+import PartyManagement from './PartyManagement';
 
 type DraftLine = { productId: string; quantity: number; unitPrice: number };
-type Tab = 'products' | 'stock' | 'purchase' | 'sale' | 'payments' | 'returns' | 'expense' | 'cash' | 'summary';
+type Tab = 'products' | 'parties' | 'stock' | 'purchase' | 'sale' | 'payments' | 'returns' | 'expense' | 'cash' | 'summary';
 const money = (value:number) => Math.round(value * 100);
 
 export default function ShopManagement() {
@@ -45,7 +46,7 @@ export default function ShopManagement() {
   const paymentReturns=paymentKind==='sale'?ledger.saleReturns.filter(r=>r.saleId===sourceId).reduce((n,r)=>n+r.lines.reduce((m,l)=>m+l.quantity*l.refundUnitPrice,0),0):ledger.purchaseReturns.filter(r=>r.purchaseId===sourceId).reduce((n,r)=>n+r.lines.reduce((m,l)=>m+l.quantity*l.unitCost,0),0);
   const paymentPaid=ledger.payments.filter(p=>p.sourceId===sourceId&&p.sourceType===paymentKind).reduce((n,p)=>n+p.amount,0);
   const paymentDue=Math.max(0,paymentGross-paymentReturns-paymentPaid);
-  const tabs:[Tab,string][]=[['products','পণ্য'],['stock','স্টক'],['purchase','ক্রয়'],['sale','বিক্রয়'],['payments','পেমেন্ট'],['returns','রিটার্ন'],['expense','খরচ'],['cash','ক্যাশবুক'],['summary','রিপোর্ট']];
+  const tabs:[Tab,string][]=[['products','পণ্য'],['parties','কাস্টমার/সাপ্লায়ার'],['stock','স্টক'],['purchase','ক্রয়'],['sale','বিক্রয়'],['payments','পেমেন্ট'],['returns','রিটার্ন'],['expense','খরচ'],['cash','ক্যাশবুক'],['summary','রিপোর্ট']];
   const addProduct=(e:React.FormEvent)=>{
     e.preventDefault();
     if(!name.trim()) return setError('পণ্যের নাম লিখুন');
@@ -63,6 +64,8 @@ export default function ShopManagement() {
   const addDocument=(kind:'purchase'|'sale')=>(e:React.FormEvent)=>{
     e.preventDefault();
     if(!party.trim()||draftLines.length===0) return setError('ক্রেতা/সরবরাহকারী ও অন্তত একটি পণ্য দিন');
+    const partyRecord=ledger.parties.find(p=>p.id===party&&p.type===(kind==='sale'?'customer':'supplier')&&p.active);
+    if(!partyRecord) return setError('মাস্টার তালিকা থেকে সক্রিয় কাস্টমার/সাপ্লায়ার নির্বাচন করুন');
     const invoiceDiscount=money(Number(discount));
     const subtotal=draftLines.reduce((n,l)=>n+l.quantity*l.unitPrice,0);
     if(!Number.isSafeInteger(invoiceDiscount)||invoiceDiscount<0||invoiceDiscount>subtotal) return setError('ছাড় ইনভয়েসের মোট দরের মধ্যে হতে হবে');
@@ -75,7 +78,7 @@ export default function ShopManagement() {
     }
     const date=new Date().toISOString();
     if(kind==='purchase') {
-      const doc={id:generateId(),supplierId:party.trim(),date,discount:invoiceDiscount,lines:draftLines.map(l=>({productId:l.productId,quantity:l.quantity,unitCost:l.unitPrice}))};
+      const doc={id:generateId(),supplierId:partyRecord.id,date,discount:invoiceDiscount,lines:draftLines.map(l=>({productId:l.productId,quantity:l.quantity,unitCost:l.unitPrice}))};
       persist({...ledger,purchases:[...ledger.purchases,doc]});
     } else {
       const saleLines=draftLines.map(l=>{
@@ -87,7 +90,7 @@ export default function ShopManagement() {
         if(netQty<=0||netValue<=0) throw new Error('এই পণ্যের কার্যকর ক্রয়মূল্য নেই; ক্রয়/রিটার্ন যাচাই করুন');
         return {...l,unitCostAtSale:Math.round(netValue/netQty)};
       });
-      const doc={id:generateId(),customerId:party.trim(),date,discount:invoiceDiscount,lines:saleLines};
+      const doc={id:generateId(),customerId:partyRecord.id,date,discount:invoiceDiscount,lines:saleLines};
       persist({...ledger,sales:[...ledger.sales,doc]});
     }
     setDraftLines([]);setQty('');setPrice('');setParty('');setDiscount('0');setProductId('');
@@ -122,6 +125,7 @@ export default function ShopManagement() {
       <div className="divide-y">{ledger.products.map(p=><div key={p.id} className="py-3 flex justify-between gap-2"><div><b>{p.name}</b><p className="text-xs text-gray-500">{ledger.categories.find(x=>x.id===p.categoryId)?.name ?? p.categoryId} · {ledger.units.find(x=>x.id===p.unitId)?.name ?? p.unitId}</p></div><span className="font-bold">{stock(p.id)} {p.unitId}</span></div>)}</div>
     </section>}
     {tab==='products'&&<CatalogManagement ledger={ledger} onSave={persist}/>}
+    {tab==='parties'&&<PartyManagement ledger={ledger} onSave={persist}/>}
     {tab==='stock'&&<section className="bg-white rounded-2xl p-4 space-y-3">
       <h3 className="font-black">স্টক সমন্বয়</h3>
       <form onSubmit={addAdjustment} className="space-y-3">
@@ -134,7 +138,7 @@ export default function ShopManagement() {
     </section>}
     {(tab==='purchase'||tab==='sale')&&<section className="bg-white rounded-2xl p-4 space-y-3">
       <h3 className="font-black">{tab==='purchase'?'নতুন ক্রয় ইনভয়েস':'নতুন বিক্রয় ইনভয়েস'}</h3>
-      <input value={party} onChange={e=>setParty(e.target.value)} placeholder={tab==='purchase'?'সরবরাহকারীর নাম/আইডি':'কাস্টমারের নাম/আইডি'} className="w-full border rounded-xl p-3"/>
+      <select value={party} onChange={e=>setParty(e.target.value)} className="w-full border rounded-xl p-3"><option value="">{tab==='purchase'?'সাপ্লায়ার নির্বাচন':'কাস্টমার নির্বাচন'}</option>{ledger.parties.filter(p=>p.type===(tab==='sale'?'customer':'supplier')&&p.active).map(p=><option key={p.id} value={p.id}>{p.name}{p.phone?' · '+p.phone:''}</option>)}</select>
       <div className="rounded-xl border p-3 space-y-3">
         <b>ইনভয়েসে পণ্য যোগ করুন</b>
         <select value={productId} onChange={e=>setProductId(e.target.value)} className="w-full border rounded-xl p-3"><option value="">পণ্য নির্বাচন</option>{ledger.products.map(p=><option key={p.id} value={p.id}>{p.name} ({p.unitId}, স্টক {stock(p.id)})</option>)}</select>
@@ -149,7 +153,7 @@ export default function ShopManagement() {
     {tab==='payments'&&<section className="bg-white rounded-2xl p-4 space-y-3">
       <h3 className="font-black">ক্রেতা / সরবরাহকারী পেমেন্ট</h3>
       <select value={paymentKind} onChange={e=>setPaymentKind(e.target.value as 'sale'|'purchase')} className="w-full border rounded-xl p-3"><option value="sale">ক্রেতার জমা</option><option value="purchase">সরবরাহকারীকে পরিশোধ</option></select>
-      <select value={sourceId} onChange={e=>setSourceId(e.target.value)} className="w-full border rounded-xl p-3"><option value="">ইনভয়েস নির্বাচন</option>{(paymentKind==='sale'?ledger.sales:ledger.purchases).map(d=><option key={d.id} value={d.id}>{'customerId' in d ? d.customerId : d.supplierId} · {new Date(d.date).toLocaleDateString('bn-BD')}</option>)}</select>
+      <select value={sourceId} onChange={e=>setSourceId(e.target.value)} className="w-full border rounded-xl p-3"><option value="">ইনভয়েস নির্বাচন</option>{(paymentKind==='sale'?ledger.sales:ledger.purchases).map(d=><option key={d.id} value={d.id}>{ledger.parties.find(p=>p.id===('customerId' in d ? d.customerId : d.supplierId))?.name ?? ('customerId' in d ? d.customerId : d.supplierId)} · {new Date(d.date).toLocaleDateString('bn-BD')}</option>)}</select>
       <input type="number" step="0.01" value={amount} onChange={e=>setAmount(e.target.value)} placeholder="পেমেন্টের পরিমাণ ৳" className="w-full border rounded-xl p-3"/>
       {paymentSource&&<p className="text-sm text-blue-700">ইনভয়েসের বাকি: {formatCurrency(paymentDue/100)}</p>}
       <button onClick={()=>{const v=money(Number(amount));const sale=paymentKind==='sale'?ledger.sales.find(x=>x.id===sourceId):undefined;const purchase=paymentKind==='purchase'?ledger.purchases.find(x=>x.id===sourceId):undefined;const partyId=sale?.customerId??purchase?.supplierId;if(!partyId||!Number.isSafeInteger(v)||v<=0)return setError('ইনভয়েস ও পেমেন্টের পরিমাণ দিন');const payment={id:generateId(),partyId,amount:v,date:new Date().toISOString(),direction:paymentKind==='sale'?'in' as const:'out' as const,method:'cash' as const,sourceType:paymentKind,sourceId};persist({...ledger,payments:[...ledger.payments,payment]});setAmount('');}}>পেমেন্ট সংরক্ষণ</button>
@@ -157,7 +161,7 @@ export default function ShopManagement() {
     </section>}
     {tab==='returns'&&<section className="bg-white rounded-2xl p-4 space-y-3">
       <h3 className="font-black">বিক্রয় / ক্রয় রিটার্ন</h3>
-      <select value={sourceId} onChange={e=>setSourceId(e.target.value)} className="w-full border rounded-xl p-3"><option value="">মূল ইনভয়েস নির্বাচন</option>{ledger.sales.map(d=><option key={d.id} value={'sale:'+d.id}>বিক্রয় · {d.customerId} · {new Date(d.date).toLocaleDateString('bn-BD')}</option>)}{ledger.purchases.map(d=><option key={d.id} value={'purchase:'+d.id}>ক্রয় · {d.supplierId} · {new Date(d.date).toLocaleDateString('bn-BD')}</option>)}</select>
+      <select value={sourceId} onChange={e=>setSourceId(e.target.value)} className="w-full border rounded-xl p-3"><option value="">মূল ইনভয়েস নির্বাচন</option>{ledger.sales.map(d=><option key={d.id} value={'sale:'+d.id}>বিক্রয় · {ledger.parties.find(p=>p.id===d.customerId)?.name??d.customerId} · {new Date(d.date).toLocaleDateString('bn-BD')}</option>)}{ledger.purchases.map(d=><option key={d.id} value={'purchase:'+d.id}>ক্রয় · {ledger.parties.find(p=>p.id===d.supplierId)?.name??d.supplierId} · {new Date(d.date).toLocaleDateString('bn-BD')}</option>)}</select>
       <select value={productId} onChange={e=>setProductId(e.target.value)} className="w-full border rounded-xl p-3"><option value="">পণ্য নির্বাচন</option>{ledger.products.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>
       <input type="number" step="any" value={qty} onChange={e=>setQty(e.target.value)} placeholder="ফেরতের পরিমাণ" className="w-full border rounded-xl p-3"/>
       <input type="number" step="0.01" value={price} onChange={e=>setPrice(e.target.value)} placeholder="প্রতি ইউনিট ফেরত মূল্য ৳" className="w-full border rounded-xl p-3"/>
