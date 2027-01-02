@@ -57,3 +57,11 @@ test('database migration forces per-user RLS and routes all writes through atomi
   assert.doesNotMatch(sql, /grant select,\s*insert,\s*update on public\.user_cloud_state/i);
   assert.match(sql, /grant execute on function public\.save_my_cloud_state/i);
 });
+
+test('local snapshots with malformed JSON or unknown keys are blocked before upload', () => {
+  const storage = new Store();
+  storage.values.set('khata_customers', '{broken');
+  assert.throws(() => readLocalCloudPayload(storage), /INVALID_CLOUD_JSON_RECORD/);
+  assert.throws(() => validateCloudPayload({schemaVersion:1,records:{unexpected_secret:'x'}}), /UNKNOWN_CLOUD_RECORD/);
+  assert.throws(() => validateCloudPayload({schemaVersion:1,records:{khata_customers:'{}'}}), /INVALID_CLOUD_LEDGER_ARRAY/);
+});
