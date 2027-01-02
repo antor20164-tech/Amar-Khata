@@ -26,6 +26,23 @@ export interface Expense { id: Id; amount: number; date: string; category: strin
 export interface CashEntry { id: Id; amount: number; direction: 'in' | 'out'; date: string; source: string; sourceId: Id }
 
 const finitePositive = (n: number) => Number.isFinite(n) && n > 0;
+const validMoney = (n: number) => Number.isSafeInteger(n) && n > 0;
+const assertReturnCaps = <T extends {id:string; lines:Array<{productId:string;quantity:number}>}>(sources:T[], returns:Array<{[key:string]:any; lines:Array<{productId:string;quantity:number}>}>, sourceKey:'purchaseId'|'saleId', label:string) => {
+  const sourceById = new Map(sources.map(source => [source.id, source]));
+  const returned = new Map<string, number>();
+  for (const ret of returns) {
+    const sourceId = ret[sourceKey] as string;
+    const source = sourceById.get(sourceId);
+    if (!source) throw new Error(label + ': missing source');
+    for (const line of ret.lines) {
+      const original = source.lines.filter(x => x.productId === line.productId).reduce((n, x) => n + x.quantity, 0);
+      const key = sourceId + ':' + line.productId;
+      const total = (returned.get(key) ?? 0) + line.quantity;
+      if (original <= 0 || total > original) throw new Error(label + ': return quantity exceeds source invoice');
+      returned.set(key, total);
+    }
+  }
+};
 const validDate = (s: string) => typeof s === 'string' && Number.isFinite(Date.parse(s));
 const assertUniqueIds = (items: Array<{id: string}>, label: string) => {
   const seen = new Set<string>();
@@ -66,15 +83,15 @@ export function validateShopLedger(data: {
   for (const s of data.sales) {
     if (!validDate(s.date) || !s.customerId) throw new Error('sales: invalid header');
     if (!Array.isArray(s.lines) || !s.lines.length) throw new Error('sales: empty lines');
-    for (const l of s.lines) if (!l.productId || !finitePositive(l.quantity) || !finitePositive(l.unitPrice) || !finitePositive(l.unitCostAtSale)) throw new Error('sales: invalid line');
+    for (const l of s.lines) if (!l.productId || !finitePositive(l.quantity) || !validMoney(l.unitPrice) || !validMoney(l.unitCostAtSale)) throw new Error('sales: invalid line');
   }
   for (const r of data.saleReturns) {
     if (!saleIds.has(r.saleId) || !validDate(r.date) || !r.customerId || !r.lines.length) throw new Error('sales returns: missing source');
     for (const l of r.lines) if (!l.productId || !finitePositive(l.quantity) || !finitePositive(l.refundUnitPrice) || !finitePositive(l.returnedUnitCost)) throw new Error('sales returns: invalid line');
   }
-  for (const a of data.adjustments) if (!products.has(a.productId) || !Number.isFinite(a.quantityDelta) || a.quantityDelta === 0 || !validDate(a.date) || !a.reason.trim()) throw new Error('adjustments: invalid record');
-  for (const p of data.payments) if (!p.partyId || !finitePositive(p.amount) || !validDate(p.date) || !p.sourceId) throw new Error('payments: invalid record');
-  for (const e of data.expenses) if (!finitePositive(e.amount) || !validDate(e.date) || !e.category.trim()) throw new Error('expenses: invalid record');
+  for (const r of data.purchaseReturns) if (r.lines.some(l => !validMoney(l.unitCost))) throw new Error('purchase returns: invalid money value');\n  for (const a of data.adjustments) if (!products.has(a.productId) || !Number.isFinite(a.quantityDelta) || a.quantityDelta === 0 || !validDate(a.date) || !a.reason.trim()) throw new Error('adjustments: invalid record');
+  for (const p of data.payments) {\n    if (!p.partyId || !validMoney(p.amount) || !validDate(p.date) || !p.sourceId) throw new Error('payments: invalid record');\n    if (p.sourceType === 'sale' && (p.direction !== 'in' || !saleIds.has(p.sourceId))) throw new Error('payments: invalid sale allocation');\n    if (p.sourceType === 'purchase' && (p.direction !== 'out' || !purchaseIds.has(p.sourceId))) throw new Error('payments: invalid purchase allocation');\n  }
+  for (const e of data.expenses) if (!validMoney(e.amount) || !validDate(e.date) || !e.category.trim()) throw new Error('expenses: invalid record');
   for (const list of [data.purchases, data.purchaseReturns, data.sales, data.saleReturns]) {
     for (const doc of list) for (const line of doc.lines) if (!products.has(line.productId)) throw new Error('document references unknown product');
   }
