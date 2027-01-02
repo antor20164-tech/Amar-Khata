@@ -1,4 +1,4 @@
-import { validateShopLedger, type Product, type Purchase, type PurchaseReturn, type Sale, type SaleReturn, type StockAdjustment, type Payment, type Expense } from './shopAccounting';
+import { validateShopLedger, type Product, type Purchase, type PurchaseReturn, type Sale, type SaleReturn, type StockAdjustment, type Payment, type Expense } from './shopAccounting.ts';
 
 export interface ShopLedger {
   schemaVersion: 1;
@@ -14,6 +14,7 @@ export interface ShopLedger {
 export interface StorageLike {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+  removeItem(key: string): void;
 }
 export const SHOP_LEDGER_STORAGE_KEY = 'amar_khata_shop_ledger_v1';
 
@@ -44,8 +45,7 @@ export function saveShopLedger(storage: StorageLike, ledger: ShopLedger): void {
   } catch (error) {
     try {
       if (previous === null) {
-        const removable = storage as StorageLike & { removeItem?: (key: string) => void };
-        removable.removeItem?.(SHOP_LEDGER_STORAGE_KEY);
+        storage.removeItem(SHOP_LEDGER_STORAGE_KEY);
       } else {
         storage.setItem(SHOP_LEDGER_STORAGE_KEY, previous);
       }
