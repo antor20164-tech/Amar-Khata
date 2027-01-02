@@ -1,0 +1,108 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { emptyShopLedger, loadShopLedger, saveShopLedger, type ShopLedger } from './domain/shopLedgerStorage';
+import { calculateStock, calculatePurchaseTotal, calculateSaleTotal } from './domain/shopAccounting';
+import { generateId, formatCurrency } from './utils/formatters';
+
+type Tab = 'products' | 'stock' | 'purchase' | 'sale' | 'summary';
+const money = (value:number) => Math.round(value * 100);
+
+export default function ShopManagement() {
+  const [ledger,setLedger]=useState<ShopLedger>(emptyShopLedger());
+  const [tab,setTab]=useState<Tab>('products');
+  const [error,setError]=useState('');
+  const [message,setMessage]=useState('');
+  const [name,setName]=useState('');
+  const [category,setCategory]=useState('সাধারণ');
+  const [unit,setUnit]=useState('পিস');
+  const [party,setParty]=useState('');
+  const [amount,setAmount]=useState('');
+  const [productId,setProductId]=useState('');
+  const [qty,setQty]=useState('');
+  const [price,setPrice]=useState('');
+  const [reason,setReason]=useState('');
+
+  useEffect(()=> {
+    try { setLedger(loadShopLedger(localStorage)); }
+    catch(e) { setError(e instanceof Error ? e.message : 'ডেটা পড়া যায়নি'); }
+  },[]);
+  const persist=(next:ShopLedger)=>{
+    try { saveShopLedger(localStorage,next); setLedger(next); setError(''); setMessage('তথ্য সংরক্ষণ হয়েছে'); }
+    catch(e) { setError(e instanceof Error ? e.message : 'সংরক্ষণ ব্যর্থ'); }
+  };
+  const stock=(id:string)=>calculateStock(id,ledger);
+  const selected=ledger.products.find(p=>p.id===productId);
+  const tabs:[Tab,string][]=[['products','পণ্য'],['stock','স্টক'],['purchase','ক্রয়'],['sale','বিক্রয়'],['summary','সারাংশ']];
+  const addProduct=(e:React.FormEvent)=>{
+    e.preventDefault();
+    if(!name.trim()) return setError('পণ্যের নাম লিখুন');
+    const next={...ledger,products:[...ledger.products,{id:generateId(),name:name.trim(),categoryId:category.trim()||'সাধারণ',unitId:unit.trim()||'পিস',active:true}]};
+    persist(next); setName('');
+  };
+  const addAdjustment=(e:React.FormEvent)=>{
+    e.preventDefault();
+    const q=Number(qty);
+    if(!selected||!Number.isFinite(q)||q===0||!reason.trim()) return setError('পণ্য, পরিমাণ ও কারণ সঠিকভাবে দিন');
+    persist({...ledger,adjustments:[...ledger.adjustments,{id:generateId(),productId,quantityDelta:q,reason:reason.trim(),date:new Date().toISOString()}]});
+    setQty('');setReason('');
+  };
+  const addDocument=(kind:'purchase'|'sale')=>(e:React.FormEvent)=>{
+    e.preventDefault();
+    const q=Number(qty), p=money(Number(price));
+    if(!selected||!party.trim()||!Number.isFinite(q)||q<=0||!Number.isSafeInteger(p)||p<=0) return setError('সব তথ্য সঠিকভাবে পূরণ করুন');
+    const date=new Date().toISOString();
+    if(kind==='purchase') {
+      const doc={id:generateId(),supplierId:party.trim(),date,lines:[{productId,quantity:q,unitCost:p}]};
+      persist({...ledger,purchases:[...ledger.purchases,doc]});
+    } else {
+      const available=stock(productId);
+      if(q>available) return setError('পর্যাপ্ত স্টক নেই');
+      const doc={id:generateId(),customerId:party.trim(),date,lines:[{productId,quantity:q,unitPrice:p,unitCostAtSale:0}]};
+      persist({...ledger,sales:[...ledger.sales,doc]});
+    }
+    setQty('');setPrice('');setParty('');
+  };
+  const totalStock=useMemo(()=>ledger.products.reduce((n,p)=>n+stock(p.id),0),[ledger]);
+  return <div className="p-4 pb-28 space-y-4">
+    <div className="bg-white rounded-2xl p-4 shadow-sm">
+      <h2 className="text-xl font-black text-gray-800">স্মার্ট দোকান ব্যবস্থাপনা</h2>
+      <p className="text-xs text-gray-500 mt-1">পণ্য, স্টক, ক্রয় ও বিক্রয়ের প্রাথমিক ব্যবস্থাপনা</p>
+      <div className="flex gap-2 overflow-x-auto mt-4">{tabs.map(([key,label])=><button key={key} onClick={()=>setTab(key)} className={`shrink-0 px-4 py-2 rounded-xl text-sm font-bold ${tab===key?'bg-blue-600 text-white':'bg-gray-100 text-gray-600'}`}>{label}</button>)}</div>
+    </div>
+    {error&&<div role="alert" className="p-3 rounded-xl bg-red-50 text-red-700 text-sm">{error}</div>}
+    {message&&<div className="p-3 rounded-xl bg-green-50 text-green-700 text-sm">{message}</div>}
+    {tab==='products'&&<section className="bg-white rounded-2xl p-4 space-y-3">
+      <h3 className="font-black">নতুন পণ্য যোগ</h3>
+      <form onSubmit={addProduct} className="grid grid-cols-1 gap-3">
+        <input value={name} onChange={e=>setName(e.target.value)} placeholder="পণ্যের নাম" className="border rounded-xl p-3"/>
+        <div className="grid grid-cols-2 gap-2"><input value={category} onChange={e=>setCategory(e.target.value)} placeholder="ক্যাটাগরি" className="border rounded-xl p-3"/><input value={unit} onChange={e=>setUnit(e.target.value)} placeholder="ইউনিট" className="border rounded-xl p-3"/></div>
+        <button className="bg-blue-600 text-white p-3 rounded-xl font-bold">পণ্য সংরক্ষণ</button>
+      </form>
+      <div className="divide-y">{ledger.products.map(p=><div key={p.id} className="py-3 flex justify-between gap-2"><div><b>{p.name}</b><p className="text-xs text-gray-500">{p.categoryId} · {p.unitId}</p></div><span className="font-bold">{stock(p.id)} {p.unitId}</span></div>)}</div>
+    </section>}
+    {tab==='stock'&&<section className="bg-white rounded-2xl p-4 space-y-3">
+      <h3 className="font-black">স্টক সমন্বয়</h3>
+      <form onSubmit={addAdjustment} className="space-y-3">
+        <select value={productId} onChange={e=>setProductId(e.target.value)} className="w-full border rounded-xl p-3"><option value="">পণ্য নির্বাচন</option>{ledger.products.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>
+        <input type="number" step="any" value={qty} onChange={e=>setQty(e.target.value)} placeholder="পরিমাণ (+ যোগ / - কম)" className="w-full border rounded-xl p-3"/>
+        <input value={reason} onChange={e=>setReason(e.target.value)} placeholder="সমন্বয়ের কারণ" className="w-full border rounded-xl p-3"/>
+        <button className="w-full bg-blue-600 text-white p-3 rounded-xl font-bold">সমন্বয় সংরক্ষণ</button>
+      </form>
+      <p className="text-xs text-gray-500">বর্তমান স্টক: {selected?stock(selected.id):'—'}</p>
+    </section>}
+    {(tab==='purchase'||tab==='sale')&&<section className="bg-white rounded-2xl p-4 space-y-3">
+      <h3 className="font-black">{tab==='purchase'?'ক্রয় এন্ট্রি':'বিক্রয় এন্ট্রি'}</h3>
+      <form onSubmit={addDocument(tab)} className="space-y-3">
+        <input value={party} onChange={e=>setParty(e.target.value)} placeholder={tab==='purchase'?'সরবরাহকারীর নাম/আইডি':'কাস্টমারের নাম/আইডি'} className="w-full border rounded-xl p-3"/>
+        <select value={productId} onChange={e=>setProductId(e.target.value)} className="w-full border rounded-xl p-3"><option value="">পণ্য নির্বাচন</option>{ledger.products.map(p=><option key={p.id} value={p.id}>{p.name} (স্টক {stock(p.id)})</option>)}</select>
+        <div className="grid grid-cols-2 gap-2"><input type="number" step="any" value={qty} onChange={e=>setQty(e.target.value)} placeholder="পরিমাণ" className="border rounded-xl p-3"/><input type="number" step="0.01" value={price} onChange={e=>setPrice(e.target.value)} placeholder="একক মূল্য ৳" className="border rounded-xl p-3"/></div>
+        <button className="w-full bg-blue-600 text-white p-3 rounded-xl font-bold">{tab==='purchase'?'ক্রয় সংরক্ষণ':'বিক্রয় সংরক্ষণ'}</button>
+      </form>
+      <p className="text-xs text-amber-700">এই প্রাথমিক ফর্মে একবারে একটি পণ্য এন্ট্রি হয়; একাধিক পণ্য/বিভক্ত পেমেন্ট ও রিটার্ন এখনো যুক্ত হয়নি।</p>
+    </section>}
+    {tab==='summary'&&<section className="bg-white rounded-2xl p-4 space-y-3">
+      <h3 className="font-black">দোকানের সারাংশ</h3>
+      <div className="grid grid-cols-2 gap-3"><div className="bg-blue-50 p-3 rounded-xl"><small>পণ্য</small><p className="text-xl font-black">{ledger.products.length}</p></div><div className="bg-emerald-50 p-3 rounded-xl"><small>মোট ইউনিট স্টক</small><p className="text-xl font-black">{totalStock}</p></div><div className="bg-gray-50 p-3 rounded-xl"><small>ক্রয় ইনভয়েস</small><p className="text-xl font-black">{ledger.purchases.length}</p></div><div className="bg-gray-50 p-3 rounded-xl"><small>বিক্রয় ইনভয়েস</small><p className="text-xl font-black">{ledger.sales.length}</p></div></div>
+      <p className="text-xs text-gray-500">এই সারাংশে এখনো পূর্ণ নগদবই বা লাভ-ক্ষতি দেখানো হয় না।</p>
+    </section>}
+  </div>;
+}
