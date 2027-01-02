@@ -1,23 +1,13 @@
 /**
  * Pure accounting domain functions for Amar Khata.
- * All monetary values are stored in the smallest currency unit (poisha) as integers.
- * These functions do not mutate input records and never rewrite the legacy customer ledger.
+ * Money values are integer poisha. Functions never mutate the legacy ledger.
  */
-
 export type Id = string;
-
-export interface Product {
-  id: Id;
-  name: string;
-  categoryId: Id;
-  unitId: Id;
-  active: boolean;
-}
-
+export interface Product { id: Id; name: string; categoryId: Id; unitId: Id; active: boolean }
 export interface PurchaseLine { productId: Id; quantity: number; unitCost: number }
 export interface SaleLine { productId: Id; quantity: number; unitPrice: number; unitCostAtSale: number }
 export interface StockAdjustment { id: Id; productId: Id; quantityDelta: number; reason: string; date: string }
-export interface Purchase { id: Id; supplierId: Id; date: string; lines: PurchaseLine[]; }
+export interface Purchase { id: Id; supplierId: Id; date: string; lines: PurchaseLine[] }
 export interface PurchaseReturn { id: Id; purchaseId: Id; supplierId: Id; date: string; lines: PurchaseLine[] }
 export interface Sale { id: Id; customerId: Id; date: string; lines: SaleLine[] }
 export interface SaleReturn { id: Id; saleId: Id; customerId: Id; date: string; lines: Array<{ productId: Id; quantity: number; refundUnitPrice: number; returnedUnitCost: number }> }
@@ -25,137 +15,140 @@ export interface Payment { id: Id; partyId: Id; amount: number; date: string; di
 export interface Expense { id: Id; amount: number; date: string; category: string; description: string }
 export interface CashEntry { id: Id; amount: number; direction: 'in' | 'out'; date: string; source: string; sourceId: Id }
 
-const finitePositive = (n: number) => Number.isFinite(n) && n > 0;
-const validMoney = (n: number) => Number.isSafeInteger(n) && n > 0;
-const assertReturnCaps = <T extends {id:string; lines:Array<{productId:string;quantity:number}>}, R extends {lines:Array<{productId:string;quantity:number}>}>(sources:T[], returns:R[], getSourceId:(ret:R)=>string, label:string) => {
-  const sourceById = new Map(sources.map(source => [source.id, source]));
-  const returned = new Map<string, number>();
-  for (const ret of returns) {
-    const sourceId = getSourceId(ret);
-    const source = sourceById.get(sourceId);
-    if (!source) throw new Error(label + ': missing source');
-    for (const line of ret.lines) {
-      const original = source.lines.filter(x => x.productId === line.productId).reduce((n, x) => n + x.quantity, 0);
-      const key = sourceId + ':' + line.productId;
-      const total = (returned.get(key) ?? 0) + line.quantity;
-      if (original <= 0 || total > original) throw new Error(label + ': return quantity exceeds source invoice');
-      returned.set(key, total);
-    }
-  }
-};
-const validDate = (s: string) => typeof s === 'string' && Number.isFinite(Date.parse(s));
-const assertUniqueIds = (items: Array<{id: string}>, label: string) => {
+const positive = (n: number): boolean => Number.isFinite(n) && n > 0;
+const money = (n: number): boolean => Number.isSafeInteger(n) && n > 0;
+const validDate = (s: string): boolean => typeof s === 'string' && Number.isFinite(Date.parse(s));
+function unique(items: Array<{ id: string }>, label: string): void {
   const seen = new Set<string>();
   for (const item of items) {
-    if (!item.id || seen.has(item.id)) throw new Error(label + ': duplicate or empty id');
+    if (!item || typeof item.id !== 'string' || !item.id.trim() || seen.has(item.id)) throw new Error(label + ': duplicate or empty id');
     seen.add(item.id);
   }
-};
-const assertLines = (lines: Array<{productId: string; quantity: number; unitCost?: number; unitPrice?: number}>, label: string) => {
+}
+function linesValid(lines: Array<{productId:string;quantity:number;unitCost?:number;unitPrice?:number}>, label:string): void {
   if (!Array.isArray(lines) || lines.length === 0) throw new Error(label + ': at least one line is required');
   for (const line of lines) {
-    if (!line.productId || !finitePositive(line.quantity)) throw new Error(label + ': invalid product or quantity');
     const price = line.unitCost ?? line.unitPrice;
-    if (!finitePositive(price ?? NaN)) throw new Error(label + ': invalid unit price');
+    if (!line.productId || !positive(line.quantity) || !money(price ?? NaN)) throw new Error(label + ': invalid line');
   }
-};
+}
+function assertReturnCaps<T extends {id:string;lines:Array<{productId:string;quantity:number}>}, R extends {lines:Array<{productId:string;quantity:number}>}>(
+  sources:T[], returns:R[], sourceId:(r:R)=>string, label:string
+): void {
+  const byId = new Map(sources.map(s => [s.id, s]));
+  const totals = new Map<string, number>();
+  for (const ret of returns) {
+    const source = byId.get(sourceId(ret));
+    if (!source) throw new Error(label + ': missing source');
+    for (const line of ret.lines) {
+      const original = source.lines.filter(x => x.productId === line.productId).reduce((n,x)=>n+x.quantity,0);
+      const key = source.id + ':' + line.productId;
+      const returned = (totals.get(key) ?? 0) + line.quantity;
+      if (original <= 0 || returned > original) throw new Error(label + ': return quantity exceeds source invoice');
+      totals.set(key, returned);
+    }
+  }
+}
 
-/** Validates a complete new shop ledger before it is accepted for persistence. */
+/** Validate new shop-ledger data before it is persisted. */
 export function validateShopLedger(data: {
   products: Product[]; purchases: Purchase[]; purchaseReturns: PurchaseReturn[];
   sales: Sale[]; saleReturns: SaleReturn[]; adjustments: StockAdjustment[];
   payments: Payment[]; expenses: Expense[];
 }): void {
-  const products = new Set(data.products.map(p => p.id));
-  assertUniqueIds(data.products, 'products');
-  for (const p of data.products) if (!p.name.trim() || !p.categoryId || !p.unitId) throw new Error('products: invalid product');
-  const purchaseIds = new Set(data.purchases.map(x => x.id));
-  const saleIds = new Set(data.sales.map(x => x.id));
-  for (const [items, label] of [[data.purchases, 'purchases'], [data.purchaseReturns, 'purchase returns'], [data.sales, 'sales'], [data.saleReturns, 'sales returns'], [data.adjustments, 'adjustments'], [data.payments, 'payments'], [data.expenses, 'expenses']] as const) assertUniqueIds(items, label);
-  for (const p of data.purchases) {
-    if (!validDate(p.date) || !p.supplierId) throw new Error('purchases: invalid header');
-    assertLines(p.lines, 'purchases');
+  for (const key of ['products','purchases','purchaseReturns','sales','saleReturns','adjustments','payments','expenses'] as const) {
+    if (!Array.isArray(data[key])) throw new Error(key + ': expected array');
   }
-  for (const r of data.purchaseReturns) {
-    if (!purchaseIds.has(r.purchaseId) || !validDate(r.date) || !r.supplierId) throw new Error('purchase returns: missing source');
-    assertLines(r.lines, 'purchase returns');
+  unique(data.products,'products');
+  unique(data.purchases,'purchases');
+  unique(data.purchaseReturns,'purchase returns');
+  unique(data.sales,'sales');
+  unique(data.saleReturns,'sales returns');
+  unique(data.adjustments,'adjustments');
+  unique(data.payments,'payments');
+  unique(data.expenses,'expenses');
+
+  const productIds = new Set(data.products.map(p => p.id));
+  for (const p of data.products) {
+    if (typeof p.name !== 'string' || !p.name.trim() || !p.categoryId || !p.unitId || typeof p.active !== 'boolean') throw new Error('products: invalid product');
+  }
+  for (const p of data.purchases) {
+    if (!p.supplierId || !validDate(p.date)) throw new Error('purchases: invalid header');
+    linesValid(p.lines,'purchases');
   }
   for (const s of data.sales) {
-    if (!validDate(s.date) || !s.customerId) throw new Error('sales: invalid header');
-    if (!Array.isArray(s.lines) || !s.lines.length) throw new Error('sales: empty lines');
-    for (const l of s.lines) if (!l.productId || !finitePositive(l.quantity) || !validMoney(l.unitPrice) || !validMoney(l.unitCostAtSale)) throw new Error('sales: invalid line');
+    if (!s.customerId || !validDate(s.date) || !Array.isArray(s.lines) || !s.lines.length) throw new Error('sales: invalid header');
+    for (const l of s.lines) if (!l.productId || !positive(l.quantity) || !money(l.unitPrice) || !money(l.unitCostAtSale)) throw new Error('sales: invalid line');
+  }
+  for (const r of data.purchaseReturns) {
+    if (!r.supplierId || !validDate(r.date)) throw new Error('purchase returns: invalid header');
+    linesValid(r.lines,'purchase returns');
   }
   for (const r of data.saleReturns) {
-    if (!saleIds.has(r.saleId) || !validDate(r.date) || !r.customerId || !r.lines.length) throw new Error('sales returns: missing source');
-    for (const l of r.lines) if (!l.productId || !finitePositive(l.quantity) || !finitePositive(l.refundUnitPrice) || !finitePositive(l.returnedUnitCost)) throw new Error('sales returns: invalid line');
+    if (!r.customerId || !validDate(r.date) || !Array.isArray(r.lines) || !r.lines.length) throw new Error('sales returns: invalid header');
+    for (const l of r.lines) if (!l.productId || !positive(l.quantity) || !money(l.refundUnitPrice) || !money(l.returnedUnitCost)) throw new Error('sales returns: invalid line');
   }
-  for (const r of data.purchaseReturns) if (r.lines.some(l => !validMoney(l.unitCost))) throw new Error('purchase returns: invalid money value');\n  for (const a of data.adjustments) if (!products.has(a.productId) || !Number.isFinite(a.quantityDelta) || a.quantityDelta === 0 || !validDate(a.date) || !a.reason.trim()) throw new Error('adjustments: invalid record');
-  for (const p of data.payments) {\n    if (!p.partyId || !validMoney(p.amount) || !validDate(p.date) || !p.sourceId) throw new Error('payments: invalid record');\n    if (p.sourceType === 'sale' && (p.direction !== 'in' || !saleIds.has(p.sourceId))) throw new Error('payments: invalid sale allocation');\n    if (p.sourceType === 'purchase' && (p.direction !== 'out' || !purchaseIds.has(p.sourceId))) throw new Error('payments: invalid purchase allocation');\n  }
-  for (const e of data.expenses) if (!validMoney(e.amount) || !validDate(e.date) || !e.category.trim()) throw new Error('expenses: invalid record');
-  for (const list of [data.purchases, data.purchaseReturns, data.sales, data.saleReturns]) {
-    for (const doc of list) for (const line of doc.lines) if (!products.has(line.productId)) throw new Error('document references unknown product');
+  assertReturnCaps(data.purchases,data.purchaseReturns,r=>r.purchaseId,'purchase returns');
+  assertReturnCaps(data.sales,data.saleReturns,r=>r.saleId,'sales returns');
+  const purchases = new Map(data.purchases.map(p=>[p.id,p]));
+  const sales = new Map(data.sales.map(s=>[s.id,s]));
+  for (const r of data.purchaseReturns) if (purchases.get(r.purchaseId)?.supplierId !== r.supplierId) throw new Error('purchase returns: supplier does not match source');
+  for (const r of data.saleReturns) if (sales.get(r.saleId)?.customerId !== r.customerId) throw new Error('sales returns: customer does not match source');
+
+  for (const a of data.adjustments) {
+    if (!productIds.has(a.productId) || !Number.isFinite(a.quantityDelta) || a.quantityDelta === 0 || !validDate(a.date) || typeof a.reason !== 'string' || !a.reason.trim()) throw new Error('adjustments: invalid record');
+  }
+  for (const p of data.payments) {
+    if (!p.partyId || !money(p.amount) || !validDate(p.date) || !p.sourceId ||
+        !['in','out'].includes(p.direction) || !['cash','bank','other'].includes(p.method) ||
+        !['sale','purchase','customer','supplier'].includes(p.sourceType)) throw new Error('payments: invalid record');
+    if (p.sourceType === 'sale') {
+      const source = sales.get(p.sourceId);
+      if (p.direction !== 'in' || !source || source.customerId !== p.partyId) throw new Error('payments: invalid sale allocation');
+    } else if (p.sourceType === 'purchase') {
+      const source = purchases.get(p.sourceId);
+      if (p.direction !== 'out' || !source || source.supplierId !== p.partyId) throw new Error('payments: invalid purchase allocation');
+    } else if (p.sourceType === 'customer' && p.direction !== 'in') throw new Error('payments: invalid customer payment');
+    else if (p.sourceType === 'supplier' && p.direction !== 'out') throw new Error('payments: invalid supplier payment');
+  }
+  for (const e of data.expenses) if (!money(e.amount) || !validDate(e.date) || typeof e.category !== 'string' || !e.category.trim()) throw new Error('expenses: invalid record');
+  for (const docs of [data.purchases,data.purchaseReturns,data.sales,data.saleReturns]) {
+    for (const doc of docs) for (const line of doc.lines) if (!productIds.has(line.productId)) throw new Error('document references unknown product');
   }
 }
 
-/** On-hand quantity from posted immutable movements. */
-export function calculateStock(productId: Id, data: {
-  purchases: Purchase[]; purchaseReturns: PurchaseReturn[]; sales: Sale[];
-  saleReturns: SaleReturn[]; adjustments: StockAdjustment[];
-}): number {
-  const sum = (rows: Array<{lines: Array<{productId: string; quantity: number}>}>) =>
-    rows.reduce((total, row) => total + row.lines.filter(l => l.productId === productId).reduce((n, l) => n + l.quantity, 0), 0);
-  const bought = sum(data.purchases);
-  const returnedToSupplier = sum(data.purchaseReturns);
-  const sold = sum(data.sales);
-  const returnedByCustomer = sum(data.saleReturns);
-  const adjusted = data.adjustments.filter(a => a.productId === productId).reduce((n, a) => n + a.quantityDelta, 0);
-  return bought - returnedToSupplier - sold + returnedByCustomer + adjusted;
+export function calculateStock(productId:Id,data:{purchases:Purchase[];purchaseReturns:PurchaseReturn[];sales:Sale[];saleReturns:SaleReturn[];adjustments:StockAdjustment[]}):number {
+  const sum = (rows:Array<{lines:Array<{productId:string;quantity:number}>}>) => rows.reduce((n,row)=>n+row.lines.filter(l=>l.productId===productId).reduce((m,l)=>m+l.quantity,0),0);
+  return sum(data.purchases)-sum(data.purchaseReturns)-sum(data.sales)+sum(data.saleReturns)+data.adjustments.filter(a=>a.productId===productId).reduce((n,a)=>n+a.quantityDelta,0);
 }
-
-export function calculateSaleTotal(sale: Sale): number {
-  return sale.lines.reduce((n, l) => n + l.quantity * l.unitPrice, 0);
+export function calculateSaleTotal(sale:Sale):number { return sale.lines.reduce((n,l)=>n+l.quantity*l.unitPrice,0); }
+export function calculatePurchaseTotal(purchase:Purchase):number { return purchase.lines.reduce((n,l)=>n+l.quantity*l.unitCost,0); }
+export function calculateSaleReturnTotal(ret:SaleReturn):number { return ret.lines.reduce((n,l)=>n+l.quantity*l.refundUnitPrice,0); }
+export function calculatePurchaseReturnTotal(ret:PurchaseReturn):number { return ret.lines.reduce((n,l)=>n+l.quantity*l.unitCost,0); }
+export function calculateCustomerBalance(id:Id,sales:Sale[],returns:SaleReturn[],payments:Payment[]):number {
+  return sales.filter(s=>s.customerId===id).reduce((n,s)=>n+calculateSaleTotal(s),0)
+    - returns.filter(r=>r.customerId===id).reduce((n,r)=>n+calculateSaleReturnTotal(r),0)
+    - payments.filter(p=>p.partyId===id&&p.direction==='in').reduce((n,p)=>n+p.amount,0);
 }
-export function calculatePurchaseTotal(purchase: Purchase): number {
-  return purchase.lines.reduce((n, l) => n + l.quantity * l.unitCost, 0);
+export function calculateSupplierBalance(id:Id,purchases:Purchase[],returns:PurchaseReturn[],payments:Payment[]):number {
+  return purchases.filter(p=>p.supplierId===id).reduce((n,p)=>n+calculatePurchaseTotal(p),0)
+    - returns.filter(r=>r.supplierId===id).reduce((n,r)=>n+calculatePurchaseReturnTotal(r),0)
+    - payments.filter(p=>p.partyId===id&&p.direction==='out').reduce((n,p)=>n+p.amount,0);
 }
-export function calculateSaleReturnTotal(ret: SaleReturn): number {
-  return ret.lines.reduce((n, l) => n + l.quantity * l.refundUnitPrice, 0);
+export function calculateCashbook(entries:CashEntry[]):{moneyIn:number;moneyOut:number;balance:number} {
+  unique(entries,'cashbook');
+  for (const e of entries) if (!money(e.amount)||!validDate(e.date)||!['in','out'].includes(e.direction)||!e.sourceId||!e.source) throw new Error('cashbook: invalid entry');
+  const moneyIn=entries.filter(e=>e.direction==='in').reduce((n,e)=>n+e.amount,0);
+  const moneyOut=entries.filter(e=>e.direction==='out').reduce((n,e)=>n+e.amount,0);
+  return {moneyIn,moneyOut,balance:moneyIn-moneyOut};
 }
-export function calculatePurchaseReturnTotal(ret: PurchaseReturn): number {
-  return ret.lines.reduce((n, l) => n + l.quantity * l.unitCost, 0);
-}
-
-/** Net receivable/payable; payments must be allocated to the same party and source externally. */
-export function calculateCustomerBalance(customerId: Id, sales: Sale[], returns: SaleReturn[], payments: Payment[]): number {
-  const sold = sales.filter(s => s.customerId === customerId).reduce((n, s) => n + calculateSaleTotal(s), 0);
-  const refunded = returns.filter(r => r.customerId === customerId).reduce((n, r) => n + calculateSaleReturnTotal(r), 0);
-  const paid = payments.filter(p => p.partyId === customerId && p.direction === 'in').reduce((n, p) => n + p.amount, 0);
-  return sold - refunded - paid;
-}
-export function calculateSupplierBalance(supplierId: Id, purchases: Purchase[], returns: PurchaseReturn[], payments: Payment[]): number {
-  const bought = purchases.filter(p => p.supplierId === supplierId).reduce((n, p) => n + calculatePurchaseTotal(p), 0);
-  const returned = returns.filter(r => r.supplierId === supplierId).reduce((n, r) => n + calculatePurchaseReturnTotal(r), 0);
-  const paid = payments.filter(p => p.partyId === supplierId && p.direction === 'out').reduce((n, p) => n + p.amount, 0);
-  return bought - returned - paid;
-}
-
-/** Cashbook is derived only from actual cash/bank movements, never from invoice totals. */
-export function calculateCashbook(entries: CashEntry[]): { moneyIn: number; moneyOut: number; balance: number } {
-  assertUniqueIds(entries, 'cashbook');
-  const moneyIn = entries.filter(e => e.direction === 'in').reduce((n, e) => n + e.amount, 0);
-  const moneyOut = entries.filter(e => e.direction === 'out').reduce((n, e) => n + e.amount, 0);
-  if (entries.some(e => !validMoney(e.amount) || !validDate(e.date) || !['in','out'].includes(e.direction) || !e.sourceId || !e.source)) throw new Error('cashbook: invalid entry');
-  return { moneyIn, moneyOut, balance: moneyIn - moneyOut };
-}
-
-/** Net sales and COGS reverse returned goods at their recorded return valuation. */
-export function calculateProfitLoss(sales: Sale[], returns: SaleReturn[], expenses: Expense[]) {
-  const grossSales = sales.reduce((n, s) => n + calculateSaleTotal(s), 0);
-  const salesReturns = returns.reduce((n, r) => n + calculateSaleReturnTotal(r), 0);
-  const costOfGoodsSold = sales.reduce((n, s) => n + s.lines.reduce((m, l) => m + l.quantity * l.unitCostAtSale, 0), 0);
-  const returnedCost = returns.reduce((n, r) => n + r.lines.reduce((m, l) => m + l.quantity * l.returnedUnitCost, 0), 0);
-  const totalExpenses = expenses.reduce((n, e) => n + e.amount, 0);
-  const netSales = grossSales - salesReturns;
-  const netCostOfGoodsSold = costOfGoodsSold - returnedCost;
-  return { grossSales, salesReturns, netSales, costOfGoodsSold, returnedCost, netCostOfGoodsSold, totalExpenses, netProfit: netSales - netCostOfGoodsSold - totalExpenses };
+export function calculateProfitLoss(sales:Sale[],returns:SaleReturn[],expenses:Expense[]) {
+  const grossSales=sales.reduce((n,s)=>n+calculateSaleTotal(s),0);
+  const salesReturns=returns.reduce((n,r)=>n+calculateSaleReturnTotal(r),0);
+  const costOfGoodsSold=sales.reduce((n,s)=>n+s.lines.reduce((m,l)=>m+l.quantity*l.unitCostAtSale,0),0);
+  const returnedCost=returns.reduce((n,r)=>n+r.lines.reduce((m,l)=>m+l.quantity*l.returnedUnitCost,0),0);
+  const totalExpenses=expenses.reduce((n,e)=>n+e.amount,0);
+  const netSales=grossSales-salesReturns;
+  const netCostOfGoodsSold=costOfGoodsSold-returnedCost;
+  return {grossSales,salesReturns,netSales,costOfGoodsSold,returnedCost,netCostOfGoodsSold,totalExpenses,netProfit:netSales-netCostOfGoodsSold-totalExpenses};
 }
