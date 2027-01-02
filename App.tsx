@@ -280,6 +280,32 @@ const LocalApp: React.FC = () => {
     }
   }, []);
 
+  // Re-hydrate when another signed-in device publishes a newer cloud snapshot.
+  useEffect(() => {
+    const refreshFromCloud = () => {
+      try {
+        const nextCustomers = JSON.parse(localStorage.getItem('khata_customers') || '[]');
+        const nextTransactions = JSON.parse(localStorage.getItem('khata_transactions') || '[]');
+        const nextProfile = JSON.parse(localStorage.getItem('khata_profile') || '{}');
+        if (!Array.isArray(nextCustomers) || !Array.isArray(nextTransactions) ||
+            !nextProfile || typeof nextProfile !== 'object' || Array.isArray(nextProfile)) throw new Error('INVALID_CLOUD_LEDGER');
+        setCustomers(nextCustomers);
+        setTransactions(nextTransactions);
+        const nextPin = localStorage.getItem('khata_pin') || '1234';
+        setSecurityPin(nextPin);
+        const profile = { shopName: 'আমার খাতা', ownerName: '', phone: '', address: '', ...nextProfile } as BusinessProfile;
+        setBusinessProfile(profile);
+        lastPersistedData.current = { customers: nextCustomers, transactions: nextTransactions, securityPin: nextPin, businessProfile: profile };
+        skipNextSaveRef.current = true;
+      } catch (error) {
+        console.error('Cloud snapshot could not be applied to customer ledger', error);
+        showToast('ক্লাউডের খাতা যাচাই করা যায়নি; স্থানীয় তথ্য অপরিবর্তিত আছে।', 'error');
+      }
+    };
+    window.addEventListener('amar-khata-cloud-updated', refreshFromCloud);
+    return () => window.removeEventListener('amar-khata-cloud-updated', refreshFromCloud);
+  }, []);
+
   useEffect(() => {
     // Never persist the initial empty React state before local data has loaded.
     if (!isDataLoaded) return;
