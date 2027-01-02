@@ -1,0 +1,38 @@
+import React, { useMemo, useState } from 'react';
+import type { ShopLedger } from './domain/shopLedgerStorage';
+import { generateId, formatCurrency } from './utils/formatters';
+import { calculateCustomerBalance, calculateSupplierBalance } from './domain/shopAccounting';
+
+type Props = { ledger: ShopLedger; onSave: (next: ShopLedger) => void };
+export default function PartyManagement({ ledger, onSave }: Props) {
+  const [kind,setKind]=useState<'customer'|'supplier'>('customer');
+  const [name,setName]=useState(''); const [phone,setPhone]=useState(''); const [address,setAddress]=useState('');
+  const [opening,setOpening]=useState('0'); const [selected,setSelected]=useState('');
+  const [draft,setDraft]=useState({name:'',phone:'',address:'',opening:'0'});
+  const [error,setError]=useState('');
+  const parties=ledger.parties.filter(p=>p.type===kind);
+  const current=ledger.parties.find(p=>p.id===selected&&p.type===kind);
+  const balance=(id:string)=>{const p=ledger.parties.find(x=>x.id===id); if(!p)return 0; return p.type==='customer'?calculateCustomerBalance(id,ledger.sales,ledger.saleReturns,ledger.payments,p.openingBalance):calculateSupplierBalance(id,ledger.purchases,ledger.purchaseReturns,ledger.payments,p.openingBalance);};
+  const history=useMemo(()=>{if(!current)return []; const rows:any[]=[]; if(kind==='customer'){
+    ledger.sales.filter(x=>x.customerId===current.id).forEach(x=>rows.push({date:x.date,type:'বিক্রয়',ref:x.id,amount:x.lines.reduce((n,l)=>n+l.quantity*l.unitPrice,0)-(x.discount??0),direction:'debit'}));
+    ledger.saleReturns.filter(x=>x.customerId===current.id).forEach(x=>rows.push({date:x.date,type:'বিক্রয় রিটার্ন',ref:x.id,amount:x.lines.reduce((n,l)=>n+l.quantity*l.refundUnitPrice,0),direction:'credit'}));
+    ledger.payments.filter(x=>x.partyId===current.id&&x.direction==='in').forEach(x=>rows.push({date:x.date,type:'পেমেন্ট জমা',ref:x.id,amount:x.amount,direction:'credit'}));
+  } else {
+    ledger.purchases.filter(x=>x.supplierId===current.id).forEach(x=>rows.push({date:x.date,type:'ক্রয়',ref:x.id,amount:x.lines.reduce((n,l)=>n+l.quantity*l.unitCost,0)-(x.discount??0),direction:'credit'}));
+    ledger.purchaseReturns.filter(x=>x.supplierId===current.id).forEach(x=>rows.push({date:x.date,type:'ক্রয় রিটার্ন',ref:x.id,amount:x.lines.reduce((n,l)=>n+l.quantity*l.unitCost,0),direction:'debit'}));
+    ledger.payments.filter(x=>x.partyId===current.id&&x.direction==='out').forEach(x=>rows.push({date:x.date,type:'পরিশোধ',ref:x.id,amount:x.amount,direction:'debit'}));
+  } return rows.sort((a,b)=>Date.parse(a.date)-Date.parse(b.date));},[current,kind,ledger]);
+  const add=()=>{const n=name.trim(),v=Math.round(Number(opening)*100);if(!n||!Number.isSafeInteger(v)||v<0)return setError('নাম ও খোলা বকেয়া সঠিকভাবে দিন');if(parties.some(p=>p.name.trim().toLowerCase()===n.toLowerCase()))return setError('এই নামের রেকর্ড আগে আছে');const p={id:generateId(),type:kind,name:n,phone:phone.trim(),address:address.trim(),openingBalance:v,active:true};onSave({...ledger,parties:[...ledger.parties,p]});setName('');setPhone('');setAddress('');setOpening('0');setError('');setSelected(p.id);};
+  const save=()=>{if(!current)return;const n=draft.name.trim(),v=Math.round(Number(draft.opening)*100);if(!n||!Number.isSafeInteger(v)||v<0)return setError('নাম ও খোলা বকেয়া সঠিকভাবে দিন');if(parties.some(p=>p.id!==current.id&&p.name.trim().toLowerCase()===n.toLowerCase()))return setError('এই নামে অন্য রেকর্ড আছে');onSave({...ledger,parties:ledger.parties.map(p=>p.id===current.id?{...p,...draft,name:n,phone:draft.phone.trim(),address:draft.address.trim(),openingBalance:v}:p)});setError('');};
+  const choose=(id:string)=>{setSelected(id);const p=ledger.parties.find(x=>x.id===id);if(p)setDraft({name:p.name,phone:p.phone,address:p.address,opening:(p.openingBalance/100).toFixed(2)});};
+  return <section className="bg-white rounded-2xl p-4 space-y-4">
+    <h3 className="font-black">কাস্টমার ও সাপ্লায়ার মাস্টার</h3>
+    <div className="flex gap-2"><button type="button" onClick={()=>{setKind('customer');setSelected('')}} className={kind==='customer'?'bg-blue-600 text-white rounded-xl px-4 py-2':'bg-gray-100 rounded-xl px-4 py-2'}>কাস্টমার</button><button type="button" onClick={()=>{setKind('supplier');setSelected('')}} className={kind==='supplier'?'bg-blue-600 text-white rounded-xl px-4 py-2':'bg-gray-100 rounded-xl px-4 py-2'}>সাপ্লায়ার</button></div>
+    {error&&<p role="alert" className="text-sm text-red-600">{error}</p>}
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2"><input value={name} onChange={e=>setName(e.target.value)} placeholder="নাম" className="border rounded-xl p-3"/><input value={phone} onChange={e=>setPhone(e.target.value)} placeholder="ফোন" className="border rounded-xl p-3"/><input value={address} onChange={e=>setAddress(e.target.value)} placeholder="ঠিকানা" className="border rounded-xl p-3"/><input type="number" min="0" step="0.01" value={opening} onChange={e=>setOpening(e.target.value)} placeholder="খোলা বকেয়া ৳" className="border rounded-xl p-3"/></div>
+    <button type="button" onClick={add} className="bg-blue-600 text-white rounded-xl p-3 font-bold">নতুন {kind==='customer'?'কাস্টমার':'সাপ্লায়ার'} যোগ</button>
+    <div className="grid grid-cols-1 md:grid-cols-2 gap-3"><div className="space-y-2"><b>তালিকা ({parties.length})</b>{parties.map(p=><button type="button" key={p.id} onClick={()=>choose(p.id)} className={'w-full text-left border rounded-xl p-3 '+(selected===p.id?'border-blue-500 bg-blue-50':'')}><span className="font-bold">{p.name}</span><span className="block text-xs text-gray-500">{p.phone||'ফোন নেই'} · {p.active?'সক্রিয়':'নিষ্ক্রিয়'}</span><span className="text-sm">বকেয়া: {formatCurrency(balance(p.id)/100)}</span></button>)}</div>
+    {current&&<div className="border rounded-xl p-3 space-y-2"><b>{current.name} — প্রোফাইল</b><input value={draft.name} onChange={e=>setDraft({...draft,name:e.target.value})} placeholder="নাম" className="w-full border rounded-lg p-2"/><input value={draft.phone} onChange={e=>setDraft({...draft,phone:e.target.value})} placeholder="ফোন" className="w-full border rounded-lg p-2"/><textarea value={draft.address} onChange={e=>setDraft({...draft,address:e.target.value})} placeholder="ঠিকানা" className="w-full border rounded-lg p-2"/><input type="number" min="0" step="0.01" value={draft.opening} onChange={e=>setDraft({...draft,opening:e.target.value})} className="w-full border rounded-lg p-2"/><div className="flex gap-2"><button type="button" onClick={save} className="bg-blue-600 text-white rounded-lg px-3 py-2">তথ্য সংরক্ষণ</button><button type="button" onClick={()=>onSave({...ledger,parties:ledger.parties.map(p=>p.id===current.id?{...p,active:!p.active}:p)})} className="bg-gray-100 rounded-lg px-3 py-2">{current.active?'নিষ্ক্রিয়':'সক্রিয়'}</button></div><div className="border-t pt-3"><b>লেনদেনের স্টেটমেন্ট</b><p className="text-sm">খোলা বকেয়া: {formatCurrency(current.openingBalance/100)}</p><p className="text-sm font-bold">বর্তমান বকেয়া: {formatCurrency(balance(current.id)/100)}</p>{history.length===0?<p className="text-xs text-gray-500">এখনো কোনো লেনদেন নেই</p>:history.map((h,i)=><div key={h.ref+i} className="flex justify-between gap-2 border-b py-2 text-xs"><span>{h.type}<small className="block text-gray-500">{new Date(h.date).toLocaleDateString('bn-BD')}</small></span><b>{h.direction==='debit'?'+':'−'}{formatCurrency(h.amount/100)}</b></div>)}</div></div>}
+    </div><p className="text-xs text-gray-500">স্টেটমেন্টে বিক্রয়/ক্রয়, রিটার্ন ও পেমেন্টের ইতিহাস দেখায়। নিষ্ক্রিয় করলে পুরোনো হিসাব অক্ষত থাকে।</p>
+  </section>;
+}
