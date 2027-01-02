@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { emptyShopLedger, loadShopLedger, saveShopLedger, type ShopLedger } from './domain/shopLedgerStorage';
-import { calculateStock, calculateProfitLoss, calculateCashbook, type CashEntry } from './domain/shopAccounting';
+import { calculateStock, calculateProfitLoss, calculateCashbook } from './domain/shopAccounting';
 import { generateId, formatCurrency } from './utils/formatters';
 
 type Tab = 'products' | 'stock' | 'purchase' | 'sale' | 'payments' | 'returns' | 'expense' | 'cash' | 'summary';
@@ -25,10 +25,9 @@ export default function ShopManagement() {
   const [expenseCategory,setExpenseCategory]=useState('দোকান খরচ');
   const [expenseDescription,setExpenseDescription]=useState('');
   const [cashDirection,setCashDirection]=useState<'in'|'out'>('in');
-  const [cashEntries,setCashEntries]=useState<CashEntry[]>([]);
 
   useEffect(()=> {
-    try { setLedger(loadShopLedger(localStorage)); setCashEntries(JSON.parse(localStorage.getItem('amar_khata_manual_cash_v1')||'[]')); }
+    try { setLedger(loadShopLedger(localStorage)); }
     catch(e) { setError(e instanceof Error ? e.message : 'ডেটা পড়া যায়নি'); }
   },[]);
   const persist=(next:ShopLedger)=>{
@@ -75,7 +74,7 @@ export default function ShopManagement() {
   return <div className="p-4 pb-28 space-y-4">
     <div className="bg-white rounded-2xl p-4 shadow-sm">
       <h2 className="text-xl font-black text-gray-800">স্মার্ট দোকান ব্যবস্থাপনা</h2>
-      <p className="text-xs text-gray-500 mt-1">পণ্য, স্টক, ক্রয় ও বিক্রয়ের প্রাথমিক ব্যবস্থাপনা</p>
+      <p className="text-xs text-gray-500 mt-1">পণ্য, স্টক, ক্রয়, বিক্রয় ও ক্যাশবুক ব্যবস্থাপনা</p>
       <div className="flex gap-2 overflow-x-auto mt-4">{tabs.map(([key,label])=><button key={key} onClick={()=>setTab(key)} className={`shrink-0 px-4 py-2 rounded-xl text-sm font-bold ${tab===key?'bg-blue-600 text-white':'bg-gray-100 text-gray-600'}`}>{label}</button>)}</div>
     </div>
     {error&&<div role="alert" className="p-3 rounded-xl bg-red-50 text-red-700 text-sm">{error}</div>}
@@ -139,8 +138,8 @@ export default function ShopManagement() {
       <select value={cashDirection} onChange={e=>setCashDirection(e.target.value as 'in'|'out')} className="w-full border rounded-xl p-3"><option value="in">নগদ জমা</option><option value="out">নগদ খরচ</option></select>
       <input value={reason} onChange={e=>setReason(e.target.value)} placeholder="বিবরণ / উৎস" className="w-full border rounded-xl p-3"/>
       <input type="number" step="0.01" value={amount} onChange={e=>setAmount(e.target.value)} placeholder="টাকার পরিমাণ ৳" className="w-full border rounded-xl p-3"/>
-      <button onClick={()=>{const v=money(Number(amount));if(!reason.trim()||!Number.isSafeInteger(v)||v<=0)return setError('সঠিক ক্যাশ এন্ট্রি দিন');const entry={id:generateId(),amount:v,direction:cashDirection,date:new Date().toISOString(),source:reason.trim(),sourceId:generateId()};const next=[...cashEntries,entry];try{localStorage.setItem('amar_khata_manual_cash_v1',JSON.stringify(next));setCashEntries(next);setMessage('ক্যাশ এন্ট্রি সংরক্ষণ হয়েছে');setError('');}catch{setError('ক্যাশবুক সংরক্ষণ করা যায়নি');}setAmount('');setReason('');}}>ক্যাশ এন্ট্রি সংরক্ষণ</button>
-      <p className="text-sm">জমা: {formatCurrency(calculateCashbook(cashEntries).moneyIn/100)} · খরচ: {formatCurrency(calculateCashbook(cashEntries).moneyOut/100)} · ব্যালেন্স: {formatCurrency(calculateCashbook(cashEntries).balance/100)}</p><div className="divide-y">{cashEntries.map(x=><div key={x.id} className="py-2 flex justify-between text-sm"><span>{x.source}</span><b>{x.direction==='in'?'+':'−'}{formatCurrency(x.amount/100)}</b></div>)}</div>
+      <button onClick={()=>{const v=money(Number(amount));if(!reason.trim()||!Number.isSafeInteger(v)||v<=0)return setError('সঠিক ক্যাশ এন্ট্রি দিন');const entry={id:generateId(),amount:v,direction:cashDirection,date:new Date().toISOString(),source:reason.trim(),sourceId:generateId()};persist({...ledger,cashEntries:[...ledger.cashEntries,entry]});setAmount('');setReason('');}}>ক্যাশ এন্ট্রি সংরক্ষণ</button>
+      <p className="text-sm">জমা: {formatCurrency(calculateCashbook(ledger.cashEntries).moneyIn/100)} · খরচ: {formatCurrency(calculateCashbook(cashEntries).moneyOut/100)} · ব্যালেন্স: {formatCurrency(calculateCashbook(cashEntries).balance/100)}</p><div className="divide-y">{ledger.cashEntries.map(x=><div key={x.id} className="py-2 flex justify-between text-sm"><span>{x.source}</span><b>{x.direction==='in'?'+':'−'}{formatCurrency(x.amount/100)}</b></div>)}</div>
     </section>}
     {tab==='summary'&&<section className="bg-white rounded-2xl p-4 space-y-3">
       <h3 className="font-black">দোকানের সারাংশ</h3>
