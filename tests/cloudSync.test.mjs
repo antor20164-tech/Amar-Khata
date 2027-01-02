@@ -10,11 +10,11 @@ class Store {
 
 test('cloud snapshot includes legacy ledger and shop ledger but never device PIN', () => {
   const storage = new Store();
-  storage.values.set('khata_customers', '[{"id":"c1"}]');
+  storage.values.set('khata_customers', '[{"id":"c1","name":"Rahim","phone":"","openingBalance":0}]');
   storage.values.set('khata_pin', '1234');
   storage.values.set('amar_khata_shop_ledger_v1', '{"schemaVersion":1}');
   const payload = readLocalCloudPayload(storage);
-  assert.equal(payload.records.khata_customers, '[{"id":"c1"}]');
+  assert.equal(payload.records.khata_customers, '[{"id":"c1","name":"Rahim","phone":"","openingBalance":0}]');
   assert.equal(payload.records.amar_khata_shop_ledger_v1, '{"schemaVersion":1}');
   assert.equal('khata_pin' in payload.records, false);
   assert.equal(CLOUD_SYNC_KEYS.includes('khata_pin'), false);
