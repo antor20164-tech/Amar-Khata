@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { CLOUD_SYNC_KEYS, readLocalCloudPayload, validateCloudPayload, payloadHasData, cloudPayloadFingerprint } from '../cloud/cloudSync.ts';
 
 class Store {
@@ -44,4 +45,15 @@ test('default empty shop ledger and version metadata are not treated as user dat
   const emptyLedger = JSON.stringify({schemaVersion:1,products:[],parties:[],purchases:[],purchaseReturns:[],sales:[],saleReturns:[],adjustments:[],payments:[],expenses:[],cashEntries:[],categories:[{id:'cat-general'}],units:[{id:'unit-piece'}]});
   const payload = validateCloudPayload({schemaVersion:1,records:{khata_db_version:'1.2.0',khata_customers:'[]',khata_transactions:'[]',khata_profile:'{}',amar_khata_shop_ledger_v1:emptyLedger}});
   assert.equal(payloadHasData(payload), false);
+});
+
+test('database migration forces per-user RLS and routes all writes through atomic RPC', () => {
+  const sql = readFileSync(new URL('../supabase/migrations/202701020001_secure_cloud_sync.sql', import.meta.url), 'utf8');
+  assert.match(sql, /enable row level security/i);
+  assert.match(sql, /force row level security/i);
+  assert.match(sql, /auth\.uid\(\) = user_id/i);
+  assert.match(sql, /for update/i);
+  assert.match(sql, /grant select on public\.user_cloud_state to authenticated/i);
+  assert.doesNotMatch(sql, /grant select,\s*insert,\s*update on public\.user_cloud_state/i);
+  assert.match(sql, /grant execute on function public\.save_my_cloud_state/i);
 });
