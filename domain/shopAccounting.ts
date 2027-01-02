@@ -7,9 +7,9 @@ export interface Product { id: Id; name: string; categoryId: Id; unitId: Id; act
 export interface PurchaseLine { productId: Id; quantity: number; unitCost: number }
 export interface SaleLine { productId: Id; quantity: number; unitPrice: number; unitCostAtSale: number }
 export interface StockAdjustment { id: Id; productId: Id; quantityDelta: number; reason: string; date: string }
-export interface Purchase { id: Id; supplierId: Id; date: string; lines: PurchaseLine[] }
+export interface Purchase { id: Id; supplierId: Id; date: string; lines: PurchaseLine[]; discount?: number }
 export interface PurchaseReturn { id: Id; purchaseId: Id; supplierId: Id; date: string; lines: PurchaseLine[] }
-export interface Sale { id: Id; customerId: Id; date: string; lines: SaleLine[] }
+export interface Sale { id: Id; customerId: Id; date: string; lines: SaleLine[]; discount?: number }
 export interface SaleReturn { id: Id; saleId: Id; customerId: Id; date: string; lines: Array<{ productId: Id; quantity: number; refundUnitPrice: number; returnedUnitCost: number }> }
 export interface Payment { id: Id; partyId: Id; amount: number; date: string; direction: 'in' | 'out'; method: 'cash' | 'bank' | 'other'; sourceType: 'sale' | 'purchase' | 'customer' | 'supplier'; sourceId: Id }
 export interface Expense { id: Id; amount: number; date: string; category: string; description: string }
@@ -75,10 +75,12 @@ export function validateShopLedger(data: {
   for (const p of data.purchases) {
     if (!p.supplierId || !validDate(p.date)) throw new Error('purchases: invalid header');
     linesValid(p.lines,'purchases');
+    if (p.discount !== undefined && (!Number.isSafeInteger(p.discount) || p.discount < 0 || p.discount > p.lines.reduce((n,l)=>n+l.quantity*l.unitCost,0))) throw new Error('purchases: invalid discount');
   }
   for (const s of data.sales) {
     if (!s.customerId || !validDate(s.date) || !Array.isArray(s.lines) || !s.lines.length) throw new Error('sales: invalid header');
     for (const l of s.lines) if (!l.productId || !positive(l.quantity) || !money(l.unitPrice) || !money(l.unitCostAtSale)) throw new Error('sales: invalid line');
+    if (s.discount !== undefined && (!Number.isSafeInteger(s.discount) || s.discount < 0 || s.discount > s.lines.reduce((n,l)=>n+l.quantity*l.unitPrice,0))) throw new Error('sales: invalid discount');
   }
   for (const r of data.purchaseReturns) {
     if (!r.supplierId || !validDate(r.date)) throw new Error('purchase returns: invalid header');
@@ -141,8 +143,8 @@ export function calculateStock(productId:Id,data:{purchases:Purchase[];purchaseR
   const sum = (rows:Array<{lines:Array<{productId:string;quantity:number}>}>) => rows.reduce((n,row)=>n+row.lines.filter(l=>l.productId===productId).reduce((m,l)=>m+l.quantity,0),0);
   return sum(data.purchases)-sum(data.purchaseReturns)-sum(data.sales)+sum(data.saleReturns)+data.adjustments.filter(a=>a.productId===productId).reduce((n,a)=>n+a.quantityDelta,0);
 }
-export function calculateSaleTotal(sale:Sale):number { return sale.lines.reduce((n,l)=>n+l.quantity*l.unitPrice,0); }
-export function calculatePurchaseTotal(purchase:Purchase):number { return purchase.lines.reduce((n,l)=>n+l.quantity*l.unitCost,0); }
+export function calculateSaleTotal(sale:Sale):number { return Math.max(0,sale.lines.reduce((n,l)=>n+l.quantity*l.unitPrice,0)-(sale.discount ?? 0)); }
+export function calculatePurchaseTotal(purchase:Purchase):number { return Math.max(0,purchase.lines.reduce((n,l)=>n+l.quantity*l.unitCost,0)-(purchase.discount ?? 0)); }
 export function calculateSaleReturnTotal(ret:SaleReturn):number { return ret.lines.reduce((n,l)=>n+l.quantity*l.refundUnitPrice,0); }
 export function calculatePurchaseReturnTotal(ret:PurchaseReturn):number { return ret.lines.reduce((n,l)=>n+l.quantity*l.unitCost,0); }
 export function calculateCustomerBalance(id:Id,sales:Sale[],returns:SaleReturn[],payments:Payment[]):number {
