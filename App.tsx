@@ -25,8 +25,8 @@ import {
   Database
 } from 'lucide-react';
 import { Customer, Transaction, CustomerSummary, BusinessProfile } from './types';
+import ShopManagement from './ShopManagement';
 import { formatCurrency, formatDate, generateId } from './utils/formatters';
-import { parseVoiceInput, getCustomerSummaryAI } from './services/geminiService';
 import { jsPDF } from 'jspdf';
 import html2canvas from 'html2canvas';
 
@@ -170,8 +170,9 @@ const PinModal: React.FC<PinModalProps> = ({ isOpen, onClose, onSuccess, savedPi
 const App: React.FC = () => {
   // State
   const [customers, setCustomers] = useState<Customer[]>([]);
+  const [isDataLoaded, setIsDataLoaded] = useState(false);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [view, setView] = useState<'list' | 'detail' | 'add-customer' | 'settings' | 'reports'>('list');
+  const [view, setView] = useState<'list' | 'detail' | 'add-customer' | 'settings' | 'reports' | 'shop'>('list');
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [securityPin, setSecurityPin] = useState('1234');
@@ -189,6 +190,17 @@ const App: React.FC = () => {
   // Refs
   const fileInputRef = useRef<HTMLInputElement>(null);
   const pdfCaptureRef = useRef<HTMLDivElement>(null);
+  // Guard against rapid repeated form submissions before React re-renders.
+  const transactionSubmitLock = useRef(false);
+  // Keep the last successfully persisted snapshot so failed writes cannot leave
+  // the visible React state ahead of the durable browser ledger.
+  const lastPersistedData = useRef<{
+    customers: Customer[];
+    transactions: Transaction[];
+    securityPin: string;
+    businessProfile: BusinessProfile;
+  } | null>(null);
+  const skipNextSaveRef = useRef(false);
 
   // Modals
   const [showTransactionModal, setShowTransactionModal] = useState<'due' | 'payment' | null>(null);
@@ -207,31 +219,113 @@ const App: React.FC = () => {
       const savedTransactions = localStorage.getItem('khata_transactions');
       const savedPin = localStorage.getItem('khata_pin');
       const savedProfile = localStorage.getItem('khata_profile');
-      
-      // We load but don't overwrite if data is missing, we merge or set defaults
-      if (savedCustomers) setCustomers(JSON.parse(savedCustomers));
-      if (savedTransactions) setTransactions(JSON.parse(savedTransactions));
-      if (savedPin) setSecurityPin(savedPin);
-      if (savedProfile) {
-        const profile = JSON.parse(savedProfile);
-        setBusinessProfile(prev => ({ ...prev, ...profile }));
+
+      // Validate the stored ledger before hydrating React state. A malformed or
+      // partially-written value must never be treated as an empty ledger and
+      // then autosaved over the original browser data.
+      const parsedCustomers = savedCustomers ? JSON.parse(savedCustomers) : [];
+      const parsedTransactions = savedTransactions ? JSON.parse(savedTransactions) : [];
+      const parsedProfile = savedProfile ? JSON.parse(savedProfile) : {};
+      if (!Array.isArray(parsedCustomers) || !Array.isArray(parsedTransactions) ||
+          !parsedProfile || typeof parsedProfile !== 'object' || Array.isArray(parsedProfile) ||
+          !['shopName', 'ownerName', 'phone', 'address'].every(
+            key => parsedProfile[key] === undefined || typeof parsedProfile[key] === 'string'
+          )) {
+        throw new Error('INVALID_LEDGER_SHAPE');
       }
+      const customerIds = new Set<string>();
+      for (const customer of parsedCustomers) {
+        if (!customer || typeof customer.id !== 'string' || !customer.id ||
+            typeof customer.name !== 'string' || typeof customer.phone !== 'string' ||
+            !Number.isFinite(Number(customer.openingBalance)) || Number(customer.openingBalance) < 0 ||
+            customerIds.has(customer.id)) {
+          throw new Error('INVALID_CUSTOMER_RECORD');
+        }
+        customerIds.add(customer.id);
+      }
+      const transactionIds = new Set<string>();
+      for (const transaction of parsedTransactions) {
+        if (!transaction || typeof transaction.id !== 'string' || !transaction.id ||
+            transactionIds.has(transaction.id) || !customerIds.has(transaction.customerId) ||
+            (transaction.type !== 'due' && transaction.type !== 'payment') ||
+            !Number.isFinite(Number(transaction.amount)) || Number(transaction.amount) <= 0 ||
+            typeof transaction.date !== 'string' || !Number.isFinite(Date.parse(transaction.date)) ||
+            typeof transaction.description !== 'string') {
+          throw new Error('INVALID_TRANSACTION_RECORD');
+        }
+        transactionIds.add(transaction.id);
+      }
+
+      // Only hydrate after both collections pass validation.
+      setCustomers(parsedCustomers);
+      setTransactions(parsedTransactions);
+      if (savedPin) setSecurityPin(savedPin);
+      const hydratedProfile = { ...businessProfile, ...parsedProfile } as BusinessProfile;
+      const hydratedPin = savedPin || securityPin;
+      setBusinessProfile(hydratedProfile);
+      lastPersistedData.current = {
+        customers: parsedCustomers,
+        transactions: parsedTransactions,
+        securityPin: hydratedPin,
+        businessProfile: hydratedProfile,
+      };
       
       console.log(`Amar Khata ${APP_VERSION} initialized. Data loaded successfully.`);
+      setIsDataLoaded(true);
     } catch (e) {
+      // Keep autosave disabled after a read/parse failure to avoid overwriting recoverable data.
       console.error("Critical error loading local storage", e);
-      showToast("ডাটা লোড করতে সমস্যা হয়েছে", "error");
+      showToast("ডাটা লোড করতে সমস্যা হয়েছে। পুরোনো তথ্য সুরক্ষার জন্য অটো-সেভ বন্ধ রাখা হয়েছে।", "error");
     }
   }, []);
 
   useEffect(() => {
-    // Persistent auto-save
-    localStorage.setItem('khata_customers', JSON.stringify(customers));
-    localStorage.setItem('khata_transactions', JSON.stringify(transactions));
-    localStorage.setItem('khata_pin', securityPin);
-    localStorage.setItem('khata_profile', JSON.stringify(businessProfile));
-    localStorage.setItem('khata_db_version', APP_VERSION);
-  }, [customers, transactions, securityPin, businessProfile]);
+    // Never persist the initial empty React state before local data has loaded.
+    if (!isDataLoaded) return;
+    if (skipNextSaveRef.current) {
+      skipNextSaveRef.current = false;
+      return;
+    }
+    const keys = [
+      'khata_customers',
+      'khata_transactions',
+      'khata_pin',
+      'khata_profile',
+      'khata_db_version'
+    ] as const;
+    const previousValues = new Map<string, string | null>();
+    try {
+      // Snapshot the previous values so a quota/write error cannot leave only
+      // part of the ledger updated across the app's separate legacy keys.
+      keys.forEach(key => previousValues.set(key, localStorage.getItem(key)));
+      localStorage.setItem('khata_customers', JSON.stringify(customers));
+      localStorage.setItem('khata_transactions', JSON.stringify(transactions));
+      localStorage.setItem('khata_pin', securityPin);
+      localStorage.setItem('khata_profile', JSON.stringify(businessProfile));
+      localStorage.setItem('khata_db_version', APP_VERSION);
+      lastPersistedData.current = { customers, transactions, securityPin, businessProfile };
+    } catch (e) {
+      for (const key of keys) {
+        try {
+          const previous = previousValues.get(key);
+          if (previous === null) localStorage.removeItem(key);
+          else if (previous !== undefined) localStorage.setItem(key, previous);
+        } catch (rollbackError) {
+          console.error('Failed to roll back local storage key', key, rollbackError);
+        }
+      }
+      const persisted = lastPersistedData.current;
+      if (persisted) {
+        skipNextSaveRef.current = true;
+        setCustomers(persisted.customers);
+        setTransactions(persisted.transactions);
+        setSecurityPin(persisted.securityPin);
+        setBusinessProfile(persisted.businessProfile);
+      }
+      console.error('Failed to save Amar Khata data', e);
+      showToast('ডাটা সংরক্ষণ করা যায়নি। সর্বশেষ সংরক্ষিত তথ্য দেখানো হচ্ছে।', 'error');
+    }
+  }, [isDataLoaded, customers, transactions, securityPin, businessProfile]);
 
   // Derived Data
   const customerSummaries = useMemo(() => {
@@ -267,29 +361,58 @@ const App: React.FC = () => {
 
   // Actions
   const addCustomer = (name: string, phone: string, openingBalance: number) => {
+    const cleanName = name.trim();
+    const cleanPhone = phone.trim();
+    const opening = Number(openingBalance);
+    if (!cleanName || !Number.isFinite(opening) || opening < 0) {
+      showToast('সঠিক নাম ও শুরুর বকেয়া লিখুন', 'error');
+      return;
+    }
+    if (customers.some(c => c.phone.trim() && c.phone.trim() === cleanPhone)) {
+      showToast('এই মোবাইল নম্বরে কাস্টমার আগে থেকেই আছে', 'error');
+      return;
+    }
     const newCustomer: Customer = {
       id: generateId(),
-      name,
-      phone,
-      openingBalance,
+      name: cleanName,
+      phone: cleanPhone,
+      openingBalance: opening,
       createdAt: new Date().toISOString(),
     };
-    setCustomers([...customers, newCustomer]);
+    setCustomers(prev => [...prev, newCustomer]);
     showToast("কাস্টমার যোগ করা হয়েছে");
     setView('list');
   };
 
   const addTransaction = (type: 'due' | 'payment', amount: number, description: string, date: string) => {
-    if (!selectedCustomerId) return;
+    if (transactionSubmitLock.current) return;
+    transactionSubmitLock.current = true;
+    const safeAmount = Number(amount);
+    if (!selectedCustomerId || !customers.some(c => c.id === selectedCustomerId)) {
+      transactionSubmitLock.current = false;
+      showToast('কাস্টমার নির্বাচন পাওয়া যায়নি', 'error');
+      return;
+    }
+    if (!Number.isFinite(safeAmount) || safeAmount <= 0) {
+      transactionSubmitLock.current = false;
+      showToast('টাকার পরিমাণ শূন্যের বেশি হতে হবে', 'error');
+      return;
+    }
+    const transactionDate = date ? new Date(date) : new Date();
+    if (!Number.isFinite(transactionDate.getTime())) {
+      transactionSubmitLock.current = false;
+      showToast('লেনদেনের সঠিক তারিখ দিন', 'error');
+      return;
+    }
     const newTransaction: Transaction = {
       id: generateId(),
       customerId: selectedCustomerId,
       type,
-      amount,
-      description,
-      date: date || new Date().toISOString(),
+      amount: safeAmount,
+      description: String(description || '').trim(),
+      date: transactionDate.toISOString(),
     };
-    setTransactions([...transactions, newTransaction]);
+    setTransactions(prev => [...prev, newTransaction]);
     showToast("লেনদেন সংরক্ষণ করা হয়েছে");
     setShowTransactionModal(null);
   };
@@ -299,8 +422,14 @@ const App: React.FC = () => {
       isOpen: true,
       title: "কাস্টমার মুছতে পিন দিন",
       onConfirm: () => {
-        setCustomers(customers.filter(c => c.id !== id));
-        setTransactions(transactions.filter(t => t.customerId !== id));
+        try {
+          localStorage.setItem('khata_pre_delete_backup', JSON.stringify({ customers, transactions, securityPin, businessProfile, backupDate: new Date().toISOString(), reason: 'customer-delete' }));
+        } catch (e) {
+          showToast('নিরাপত্তা ব্যাকআপ তৈরি হয়নি, তাই মুছে ফেলা বাতিল করা হয়েছে', 'error');
+          return;
+        }
+        setCustomers(prev => prev.filter(c => c.id !== id));
+        setTransactions(prev => prev.filter(t => t.customerId !== id));
         showToast("কাস্টমার মুছে ফেলা হয়েছে");
         setView('list');
       }
@@ -312,50 +441,46 @@ const App: React.FC = () => {
       isOpen: true,
       title: "লেনদেন মুছতে পিন দিন",
       onConfirm: () => {
-        setTransactions(transactions.filter(t => t.id !== id));
+        try {
+          localStorage.setItem('khata_pre_delete_backup', JSON.stringify({ customers, transactions, securityPin, businessProfile, backupDate: new Date().toISOString(), reason: 'transaction-delete' }));
+        } catch (e) {
+          showToast('নিরাপত্তা ব্যাকআপ তৈরি হয়নি, তাই মুছে ফেলা বাতিল করা হয়েছে', 'error');
+          return;
+        }
+        setTransactions(prev => prev.filter(t => t.id !== id));
         showToast("লেনদেন মোছা হয়েছে");
       }
     });
   };
 
-  const generateSummary = async () => {
+  const generateSummary = () => {
     if (!activeCustomer) return;
-    setAiSummary("অপেক্ষা করুন...");
+    const latest = activeTransactions[0];
+    const latestText = latest
+      ? `সর্বশেষ লেনদেন: ${formatDate(latest.date)} — ${latest.type === 'due' ? 'বাকি' : 'জমা'} ${formatCurrency(latest.amount)}।`
+      : 'এখনো কোনো লেনদেন নেই।';
+    const balanceText = activeCustomer.balance > 0
+      ? `বর্তমানে কাস্টমারের কাছে ${formatCurrency(activeCustomer.balance)} পাওনা।`
+      : activeCustomer.balance < 0
+        ? `কাস্টমারের ${formatCurrency(Math.abs(activeCustomer.balance))} অগ্রিম জমা আছে।`
+        : 'বর্তমান ব্যালেন্স শূন্য।';
+    setAiSummary(
+      `${activeCustomer.name}: মোট বাকি ${formatCurrency(activeCustomer.totalDue)}, মোট জমা ${formatCurrency(activeCustomer.totalPayment)}, মোট লেনদেন ${activeTransactions.length}টি। ${balanceText} ${latestText}`
+    );
+  };
+
+  const handleCopySummary = async () => {
+    if (!aiSummary) return;
     try {
-      const summary = await getCustomerSummaryAI(activeCustomer.name, activeTransactions);
-      setAiSummary(summary);
-    } catch (err) {
-      setAiSummary("তথ্য সংগ্রহ করা সম্ভব হয়নি।");
+      await navigator.clipboard.writeText(aiSummary);
+      showToast("সারাংশ কপি করা হয়েছে");
+    } catch (error) {
+      showToast("কপি করা যায়নি। ব্রাউজারের অনুমতি পরীক্ষা করুন।", "error");
     }
   };
 
-  const handleCopySummary = () => {
-    if (!aiSummary) return;
-    navigator.clipboard.writeText(aiSummary);
-    showToast("সারাংশ কপি করা হয়েছে");
-  };
-
   const handleVoiceInput = () => {
-    const recognition = new (window as any).webkitSpeechRecognition();
-    recognition.lang = 'bn-BD';
-    recognition.start();
-    setIsVoiceLoading(true);
-
-    recognition.onresult = async (event: any) => {
-      const text = event.results[0][0].transcript;
-      try {
-        const result = await parseVoiceInput(text);
-        if (result && selectedCustomerId) {
-          addTransaction(result.type, result.amount, result.description + " (কণ্ঠ দ্বারা)", new Date().toISOString());
-        }
-      } catch (e) {
-        showToast("কণ্ঠ বুঝতে সমস্যা হয়েছে", "error");
-      } finally {
-        setIsVoiceLoading(false);
-      }
-    };
-
-    recognition.onerror = () => setIsVoiceLoading(false);
+    showToast("কণ্ঠভিত্তিক হিসাব সার্ভার সংযুক্ত হওয়ার পর চালু হবে।", "error");
   };
 
   const getCurrentDateTimeLocal = () => {
@@ -400,7 +525,11 @@ const App: React.FC = () => {
         const link = document.createElement('a');
         link.href = url;
         link.download = fileName;
+        document.body.appendChild(link);
         link.click();
+        link.remove();
+        // Revoke only after the browser has had time to start the download.
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
         showToast("শেয়ারিং নেই, ডাউনলোড করা হয়েছে");
       }
     } catch (error) {
@@ -426,7 +555,8 @@ const App: React.FC = () => {
     link.href = url;
     link.download = `amar_khata_backup_${new Date().toISOString().split('T')[0]}.json`;
     link.click();
-    URL.revokeObjectURL(url);
+    // Give the browser time to start reading the Blob before releasing its URL.
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     showToast("ব্যাকআপ ডাউনলোড শুরু হয়েছে");
   };
 
@@ -441,17 +571,64 @@ const App: React.FC = () => {
     reader.onload = (event) => {
       try {
         const data = JSON.parse(event.target?.result as string);
-        if (data.customers && data.transactions) {
-          if (confirm('রিস্টোর করলে বর্তমান সব তথ্য মুছে যাবে। আপনি কি নিশ্চিত?')) {
-            setCustomers(data.customers);
-            setTransactions(data.transactions);
-            if (data.securityPin) setSecurityPin(data.securityPin);
-            if (data.businessProfile) setBusinessProfile(data.businessProfile);
-            showToast('ডাটা রিস্টোর সফল হয়েছে!');
-            setView('list');
+        const customerIds = new Set<string>();
+        const validCustomerShape = Array.isArray(data.customers) && data.customers.every((c: any) => {
+          if (!c || typeof c.id !== 'string' || !c.id || typeof c.name !== 'string' ||
+              !c.name.trim() || typeof c.phone !== 'string' ||
+              !Number.isFinite(Number(c.openingBalance)) || Number(c.openingBalance) < 0 ||
+              customerIds.has(c.id)) return false;
+          customerIds.add(c.id);
+          return true;
+        });
+        const transactionIds = new Set<string>();
+        const validTransactionShape = Array.isArray(data.transactions) && data.transactions.every((t: any) => {
+          if (!t || typeof t.id !== 'string' || !t.id || transactionIds.has(t.id) ||
+              !customerIds.has(t.customerId) ||
+              (t.type !== 'due' && t.type !== 'payment') ||
+              !Number.isFinite(Number(t.amount)) || Number(t.amount) <= 0 ||
+              typeof t.date !== 'string' || !Number.isFinite(Date.parse(t.date)) ||
+              typeof t.description !== 'string') return false;
+          transactionIds.add(t.id);
+          return true;
+        });
+        const validProfile = data.businessProfile === undefined ||
+          (!!data.businessProfile && typeof data.businessProfile === 'object' &&
+            !Array.isArray(data.businessProfile) &&
+            ['shopName', 'ownerName', 'phone', 'address'].every(
+              key => data.businessProfile[key] === undefined || typeof data.businessProfile[key] === 'string'
+            ));
+        const validPin = data.securityPin === undefined ||
+          (typeof data.securityPin === 'string' && data.securityPin.length === 4);
+        const validCustomers = validCustomerShape;
+        const validTransactions = validTransactionShape;
+        if (!validCustomers || !validTransactions || !validProfile || !validPin) {
+          showToast('ব্যাকআপ ফাইলের তথ্য সঠিক নয় বা অসম্পূর্ণ', 'error');
+          return;
+        }
+        if (confirm('রিস্টোর করলে বর্তমান সব তথ্য বদলে যাবে। আগে বর্তমান ডাটার একটি নিরাপত্তা কপি রাখা হবে। চালিয়ে যাবেন?')) {
+          try {
+            localStorage.setItem('khata_pre_restore_backup', JSON.stringify({
+              customers, transactions, securityPin, businessProfile,
+              backupDate: new Date().toISOString(), reason: 'before-restore'
+            }));
+          } catch (backupError) {
+            showToast('বর্তমান ডাটার নিরাপত্তা কপি তৈরি হয়নি। রিস্টোর বাতিল করা হয়েছে।', 'error');
+            return;
           }
+          setCustomers(data.customers);
+          setTransactions(data.transactions);
+          if (typeof data.securityPin === 'string') setSecurityPin(data.securityPin);
+          if (data.businessProfile) {
+            setBusinessProfile(prev => ({ ...prev, ...data.businessProfile }));
+          }
+          showToast('ডাটা রিস্টোর সফল হয়েছে!');
+          setView('list');
         }
       } catch (err) { showToast('ফাইলটি পড়া সম্ভব হয়নি।', 'error'); }
+    };
+    reader.onerror = () => {
+      showToast('ব্যাকআপ ফাইলটি পড়তে সমস্যা হয়েছে।', 'error');
+      e.target.value = '';
     };
     reader.readAsText(file);
     e.target.value = '';
@@ -546,9 +723,11 @@ const App: React.FC = () => {
       <div id="pdf-capture-area" ref={pdfCaptureRef} className="no-print invisible fixed -left-[9999px]">
         {activeCustomer && <ReportTemplate customer={activeCustomer} />}
       </div>
-      {activeCustomer && (
+      {(activeCustomer || view === 'reports') && (
         <div className="print-only p-8 bg-white text-black min-h-screen">
-          <ReportTemplate customer={activeCustomer} />
+          {activeCustomer
+            ? <ReportTemplate customer={activeCustomer} />
+            : customerSummaries.map(customer => <ReportTemplate key={customer.id} customer={customer} />)}
         </div>
       )}
 
@@ -667,7 +846,7 @@ const App: React.FC = () => {
                     <div className="w-8 h-8 bg-amber-200 rounded-full flex items-center justify-center">
                       <FileText className="text-amber-700" size={16} />
                     </div>
-                    <span className="text-xs font-black text-amber-800 uppercase tracking-wider">স্মার্ট সারাংশ</span>
+                    <span className="text-xs font-black text-amber-800 uppercase tracking-wider">লেনদেনের সারাংশ</span>
                   </div>
                   {aiSummary && (
                     <button onClick={handleCopySummary} className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-amber-200 rounded-full text-[10px] font-bold text-amber-800 hover:bg-amber-100 transition-all">
@@ -676,7 +855,7 @@ const App: React.FC = () => {
                   )}
                 </div>
                 <div className="text-sm text-amber-900 leading-relaxed font-medium min-h-[40px]">
-                  {aiSummary ? `"${aiSummary}"` : "এই কাস্টমারের লেনদেনের সারাংশ এবং পরামর্শ পেতে নিচের বাটনে চাপুন।"}
+                  {aiSummary ? `"${aiSummary}"` : "এই কাস্টমারের বাকি, জমা, বর্তমান ব্যালেন্স ও সর্বশেষ লেনদেনের সারাংশ দেখুন।"}
                 </div>
                 <button onClick={generateSummary} className="w-full py-3 bg-amber-600 text-white rounded-2xl font-black text-sm shadow-md shadow-amber-200 active:scale-95 transition-all">
                   সারাংশ তৈরি করুন
@@ -714,14 +893,14 @@ const App: React.FC = () => {
               <div className="fixed bottom-0 left-0 right-0 p-5 bg-white/90 backdrop-blur-xl border-t border-gray-100 shadow-[0_-10px_40px_rgba(0,0,0,0.05)] z-[80] max-w-md mx-auto no-print rounded-t-[3rem]">
                 <div className="flex gap-3 h-16">
                   <button 
-                    onClick={() => setShowTransactionModal('due')}
+                    onClick={() => { transactionSubmitLock.current = false; setShowTransactionModal('due'); }}
                     className="flex-1 bg-red-600 text-white rounded-[1.8rem] font-black flex items-center justify-center gap-2 active:scale-95 transition-all shadow-xl shadow-red-100 text-lg"
                   >
                     <ArrowUpCircle size={24} />
                     <span>বাকি (Due)</span>
                   </button>
                   <button 
-                    onClick={() => setShowTransactionModal('payment')}
+                    onClick={() => { transactionSubmitLock.current = false; setShowTransactionModal('payment'); }}
                     className="flex-1 bg-green-600 text-white rounded-[1.8rem] font-black flex items-center justify-center gap-2 active:scale-95 transition-all shadow-xl shadow-green-100 text-lg"
                   >
                     <ArrowDownCircle size={24} />
@@ -772,6 +951,8 @@ const App: React.FC = () => {
               </div>
             </div>
           )}
+
+          {view === 'shop' && <ShopManagement />}
 
           {view === 'reports' && (
             <div className="p-6 space-y-6 animate-fadeIn">
@@ -844,8 +1025,9 @@ const App: React.FC = () => {
 
               <div className="bg-blue-50 p-6 rounded-[2rem] text-center border border-blue-100">
                 <div className="flex items-center justify-center gap-2 text-blue-800 font-black text-sm mb-1">
-                  <CheckCircle2 size={16} /> সব তথ্য সংরক্ষিত আছে
+                  <Database size={16} /> তথ্য এই ডিভাইসে সংরক্ষিত
                 </div>
+                <p className="text-xs text-blue-700 mb-2">ক্লাউড সিঙ্ক চালু নেই। নিয়মিত ব্যাকআপ ডাউনলোড করে রাখুন।</p>
                 <p className="text-[10px] text-blue-400 font-bold tracking-widest uppercase">ভার্সন {APP_VERSION}</p>
               </div>
             </div>
@@ -873,7 +1055,7 @@ const App: React.FC = () => {
                 <h3 className={`text-2xl font-black ${showTransactionModal === 'due' ? 'text-red-600' : 'text-green-600'}`}>
                   {showTransactionModal === 'due' ? 'বাকি যোগ করুন' : 'জমা যোগ করুন'}
                 </h3>
-                <button onClick={() => setShowTransactionModal(null)} className="p-3 bg-gray-100 rounded-2xl"><X size={28} /></button>
+                <button onClick={() => { transactionSubmitLock.current = false; setShowTransactionModal(null); }} className="p-3 bg-gray-100 rounded-2xl"><X size={28} /></button>
               </div>
               <form onSubmit={(e: any) => {
                 e.preventDefault();
@@ -907,6 +1089,9 @@ const App: React.FC = () => {
           <footer className="bg-white/80 backdrop-blur-xl border-t border-gray-100 p-3 pb-6 flex justify-around items-center fixed bottom-0 left-0 right-0 max-w-md mx-auto z-[95] no-print shadow-[0_-10px_40px_rgba(0,0,0,0.05)] rounded-t-[2.5rem]">
             <button onClick={() => setView('list')} className={`flex flex-col items-center p-3 rounded-[1.5rem] transition-all ${view === 'list' ? 'text-blue-600 bg-blue-50 shadow-inner' : 'text-gray-400'}`}>
               <Users size={24} /><span className="text-[10px] font-black mt-1 uppercase tracking-tighter">কাস্টমার</span>
+            </button>
+            <button onClick={() => setView('shop')} className={`flex flex-col items-center p-3 rounded-[1.5rem] transition-all ${view === 'shop' ? 'text-blue-600 bg-blue-50 shadow-inner' : 'text-gray-400'}`}>
+              <Store size={24} /><span className="text-[10px] font-black mt-1 uppercase tracking-tighter">দোকান</span>
             </button>
             <button onClick={() => setView('reports')} className={`flex flex-col items-center p-3 rounded-[1.5rem] transition-all ${view === 'reports' ? 'text-blue-600 bg-blue-50 shadow-inner' : 'text-gray-400'}`}>
               <FileText size={24} /><span className="text-[10px] font-black mt-1 uppercase tracking-tighter">রিপোর্ট</span>
