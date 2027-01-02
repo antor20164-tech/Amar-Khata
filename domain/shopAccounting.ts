@@ -5,6 +5,7 @@
 export type Id = string;
 export interface Category { id: Id; name: string; active: boolean }
 export interface Unit { id: Id; name: string; active: boolean }
+export interface Party { id: Id; type: 'customer' | 'supplier'; name: string; phone: string; address: string; openingBalance: number; active: boolean }
 export interface Product { id: Id; name: string; categoryId: Id; unitId: Id; active: boolean }
 export interface PurchaseLine { productId: Id; quantity: number; unitCost: number }
 export interface SaleLine { productId: Id; quantity: number; unitPrice: number; unitCostAtSale: number }
@@ -54,7 +55,7 @@ function assertReturnCaps<T extends {id:string;lines:Array<{productId:string;qua
 
 /** Validate new shop-ledger data before it is persisted. */
 export function validateShopLedger(data: {
-  products: Product[]; categories?: Category[]; units?: Unit[]; purchases: Purchase[]; purchaseReturns: PurchaseReturn[];
+  products: Product[]; categories?: Category[]; units?: Unit[]; parties?: Party[]; purchases: Purchase[]; purchaseReturns: PurchaseReturn[];
   sales: Sale[]; saleReturns: SaleReturn[]; adjustments: StockAdjustment[];
   payments: Payment[]; expenses: Expense[]; cashEntries?: CashEntry[];
 }): void {
@@ -68,6 +69,9 @@ export function validateShopLedger(data: {
   unique(units,'units');
   for (const c of categories) if (typeof c.name !== 'string' || !c.name.trim() || typeof c.active !== 'boolean') throw new Error('categories: invalid category');
   for (const u of units) if (typeof u.name !== 'string' || !u.name.trim() || typeof u.active !== 'boolean') throw new Error('units: invalid unit');
+  const parties = data.parties ?? [];
+  unique(parties,'parties');
+  for (const p of parties) if (!['customer','supplier'].includes(p.type) || !p.name.trim() || typeof p.phone !== 'string' || typeof p.address !== 'string' || !Number.isSafeInteger(p.openingBalance) || p.openingBalance < 0 || typeof p.active !== 'boolean') throw new Error('parties: invalid party');
   const categoryIds = new Set(categories.map(c => c.id));
   const unitIds = new Set(units.map(u => u.id));
   unique(data.purchases,'purchases');
@@ -157,13 +161,13 @@ export function calculateSaleTotal(sale:Sale):number { return Math.max(0,sale.li
 export function calculatePurchaseTotal(purchase:Purchase):number { return Math.max(0,purchase.lines.reduce((n,l)=>n+l.quantity*l.unitCost,0)-(purchase.discount ?? 0)); }
 export function calculateSaleReturnTotal(ret:SaleReturn):number { return ret.lines.reduce((n,l)=>n+l.quantity*l.refundUnitPrice,0); }
 export function calculatePurchaseReturnTotal(ret:PurchaseReturn):number { return ret.lines.reduce((n,l)=>n+l.quantity*l.unitCost,0); }
-export function calculateCustomerBalance(id:Id,sales:Sale[],returns:SaleReturn[],payments:Payment[]):number {
-  return sales.filter(s=>s.customerId===id).reduce((n,s)=>n+calculateSaleTotal(s),0)
+export function calculateCustomerBalance(id:Id,sales:Sale[],returns:SaleReturn[],payments:Payment[],openingBalance=0):number {
+  return openingBalance + sales.filter(s=>s.customerId===id).reduce((n,s)=>n+calculateSaleTotal(s),0)
     - returns.filter(r=>r.customerId===id).reduce((n,r)=>n+calculateSaleReturnTotal(r),0)
     - payments.filter(p=>p.partyId===id&&p.direction==='in').reduce((n,p)=>n+p.amount,0);
 }
-export function calculateSupplierBalance(id:Id,purchases:Purchase[],returns:PurchaseReturn[],payments:Payment[]):number {
-  return purchases.filter(p=>p.supplierId===id).reduce((n,p)=>n+calculatePurchaseTotal(p),0)
+export function calculateSupplierBalance(id:Id,purchases:Purchase[],returns:PurchaseReturn[],payments:Payment[],openingBalance=0):number {
+  return openingBalance + purchases.filter(p=>p.supplierId===id).reduce((n,p)=>n+calculatePurchaseTotal(p),0)
     - returns.filter(r=>r.supplierId===id).reduce((n,r)=>n+calculatePurchaseReturnTotal(r),0)
     - payments.filter(p=>p.partyId===id&&p.direction==='out').reduce((n,p)=>n+p.amount,0);
 }
