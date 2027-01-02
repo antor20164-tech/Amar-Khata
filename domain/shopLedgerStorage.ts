@@ -1,10 +1,11 @@
-import { validateShopLedger, type Product, type Purchase, type PurchaseReturn, type Sale, type SaleReturn, type StockAdjustment, type Payment, type Expense, type CashEntry, type Category, type Unit } from './shopAccounting.ts';
+import { validateShopLedger, type Product, type Purchase, type PurchaseReturn, type Sale, type SaleReturn, type StockAdjustment, type Payment, type Expense, type CashEntry, type Category, type Unit, type Party } from './shopAccounting.ts';
 
 export interface ShopLedger {
   schemaVersion: 1;
   products: Product[];
   categories: Category[];
   units: Unit[];
+  parties: Party[];
   purchases: Purchase[];
   purchaseReturns: PurchaseReturn[];
   sales: Sale[];
@@ -22,11 +23,21 @@ export interface StorageLike {
 export const SHOP_LEDGER_STORAGE_KEY = 'amar_khata_shop_ledger_v1';
 
 export function emptyShopLedger(): ShopLedger {
-  return { schemaVersion: 1, products: [], categories: [{id:'cat-general',name:'সাধারণ',active:true}], units: [{id:'unit-piece',name:'পিস',active:true}], purchases: [], purchaseReturns: [], sales: [], saleReturns: [], adjustments: [], payments: [], expenses: [], cashEntries: [] };
+  return { schemaVersion: 1, products: [], categories: [{id:'cat-general',name:'সাধারণ',active:true}], units: [{id:'unit-piece',name:'পিস',active:true}], parties: [], purchases: [], purchaseReturns: [], sales: [], saleReturns: [], adjustments: [], payments: [], expenses: [], cashEntries: [] };
 }
 function validate(ledger: ShopLedger): void {
   if (!ledger || ledger.schemaVersion !== 1) throw new Error('Unsupported shop ledger version');
   if (!Array.isArray(ledger.cashEntries)) ledger.cashEntries = [];
+  if (!Array.isArray(ledger.parties)) ledger.parties = [];
+  // Migrate legacy free-text party references to stable master IDs, preserving invoice/payment links.
+  const ensureParty = (id: string, type: 'customer'|'supplier') => {
+    if (id && !ledger.parties.some(p => p.id === id)) ledger.parties.push({id,type,name:id,phone:'',address:'',openingBalance:0,active:true});
+  };
+  for (const doc of ledger.sales ?? []) ensureParty(doc.customerId,'customer');
+  for (const doc of ledger.saleReturns ?? []) ensureParty(doc.customerId,'customer');
+  for (const doc of ledger.purchases ?? []) ensureParty(doc.supplierId,'supplier');
+  for (const doc of ledger.purchaseReturns ?? []) ensureParty(doc.supplierId,'supplier');
+  for (const payment of ledger.payments ?? []) if (payment.sourceType === 'customer' || payment.sourceType === 'sale') ensureParty(payment.partyId,'customer'); else ensureParty(payment.partyId,'supplier');
   // Backfill master records for existing products without changing their IDs.
   if (!Array.isArray(ledger.categories)) ledger.categories = [];
   if (!Array.isArray(ledger.units)) ledger.units = [];
