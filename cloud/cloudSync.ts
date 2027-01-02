@@ -7,6 +7,7 @@ export function readLocalCloudPayload(storage:Pick<Storage,'getItem'>):CloudPayl
 export function validateCloudPayload(value:unknown):CloudPayload{
  if(!value||typeof value!=='object'||Array.isArray(value))throw new Error('INVALID_CLOUD_PAYLOAD');
  const c=value as Partial<CloudPayload>; if(c.schemaVersion!==1||!c.records||typeof c.records!=='object'||Array.isArray(c.records))throw new Error('INVALID_CLOUD_PAYLOAD');
+ if(Object.keys(candidate.records).some(key=>!CLOUD_SYNC_KEYS.includes(key as any)))throw new Error('UNKNOWN_CLOUD_RECORD');
  const records:CloudPayload['records']={}; for(const key of CLOUD_SYNC_KEYS){const v=c.records[key];if(v!==undefined&&v!==null&&typeof v!=='string')throw new Error('INVALID_CLOUD_RECORD');if(typeof v==='string'&&v.length>4_000_000)throw new Error('CLOUD_RECORD_TOO_LARGE');
    if(typeof v==='string'&&key!=='khata_db_version'){
     let parsed:unknown;try{parsed=JSON.parse(v);}catch{throw new Error('INVALID_CLOUD_JSON_RECORD');}
