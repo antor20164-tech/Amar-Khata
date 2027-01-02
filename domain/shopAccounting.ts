@@ -71,7 +71,7 @@ export function validateShopLedger(data: {
   for (const u of units) if (typeof u.name !== 'string' || !u.name.trim() || typeof u.active !== 'boolean') throw new Error('units: invalid unit');
   const parties = data.parties ?? [];
   unique(parties,'parties');
-  for (const p of parties) if (!['customer','supplier'].includes(p.type) || !p.name.trim() || typeof p.phone !== 'string' || typeof p.address !== 'string' || !Number.isSafeInteger(p.openingBalance) || p.openingBalance < 0 || typeof p.active !== 'boolean') throw new Error('parties: invalid party');
+  for (const p of parties) if (!['customer','supplier'].includes(p.type) || typeof p.name !== 'string' || !p.name.trim() || typeof p.phone !== 'string' || typeof p.address !== 'string' || !Number.isSafeInteger(p.openingBalance) || p.openingBalance < 0 || typeof p.active !== 'boolean') throw new Error('parties: invalid party');
   const categoryIds = new Set(categories.map(c => c.id));
   const unitIds = new Set(units.map(u => u.id));
   unique(data.purchases,'purchases');
