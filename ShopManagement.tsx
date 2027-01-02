@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { emptyShopLedger, loadShopLedger, saveShopLedger, type ShopLedger } from './domain/shopLedgerStorage';
-import { calculateStock, calculatePurchaseTotal, calculateSaleTotal } from './domain/shopAccounting';
+import { calculateStock, calculateProfitLoss, calculateCashbook, calculatePurchaseTotal, calculateSaleTotal } from './domain/shopAccounting';
 import { generateId, formatCurrency } from './utils/formatters';
 
-type Tab = 'products' | 'stock' | 'purchase' | 'sale' | 'summary';
+type Tab = 'products' | 'stock' | 'purchase' | 'sale' | 'returns' | 'expense' | 'cash' | 'summary';
 const money = (value:number) => Math.round(value * 100);
 
 export default function ShopManagement() {
@@ -20,6 +20,10 @@ export default function ShopManagement() {
   const [qty,setQty]=useState('');
   const [price,setPrice]=useState('');
   const [reason,setReason]=useState('');
+  const [sourceId,setSourceId]=useState('');
+  const [expenseCategory,setExpenseCategory]=useState('দোকান খরচ');
+  const [expenseDescription,setExpenseDescription]=useState('');
+  const [cashDirection,setCashDirection]=useState<'in'|'out'>('in');
 
   useEffect(()=> {
     try { setLedger(loadShopLedger(localStorage)); }
@@ -31,7 +35,7 @@ export default function ShopManagement() {
   };
   const stock=(id:string)=>calculateStock(id,ledger);
   const selected=ledger.products.find(p=>p.id===productId);
-  const tabs:[Tab,string][]=[['products','পণ্য'],['stock','স্টক'],['purchase','ক্রয়'],['sale','বিক্রয়'],['summary','সারাংশ']];
+  const tabs:[Tab,string][]=[['products','পণ্য'],['stock','স্টক'],['purchase','ক্রয়'],['sale','বিক্রয়'],['returns','রিটার্ন'],['expense','খরচ'],['cash','ক্যাশবুক'],['summary','রিপোর্ট']];
   const addProduct=(e:React.FormEvent)=>{
     e.preventDefault();
     if(!name.trim()) return setError('পণ্যের নাম লিখুন');
@@ -103,10 +107,35 @@ export default function ShopManagement() {
       </form>
       <p className="text-xs text-amber-700">এই প্রাথমিক ফর্মে একবারে একটি পণ্য এন্ট্রি হয়; একাধিক পণ্য/বিভক্ত পেমেন্ট ও রিটার্ন এখনো যুক্ত হয়নি।</p>
     </section>}
+    {tab==='returns'&&<section className="bg-white rounded-2xl p-4 space-y-3">
+      <h3 className="font-black">বিক্রয় / ক্রয় রিটার্ন</h3>
+      <select value={sourceId} onChange={e=>setSourceId(e.target.value)} className="w-full border rounded-xl p-3"><option value="">মূল ইনভয়েস নির্বাচন</option>{ledger.sales.map(d=><option key={d.id} value={'sale:'+d.id}>বিক্রয় · {d.customerId} · {new Date(d.date).toLocaleDateString('bn-BD')}</option>)}{ledger.purchases.map(d=><option key={d.id} value={'purchase:'+d.id}>ক্রয় · {d.supplierId} · {new Date(d.date).toLocaleDateString('bn-BD')}</option>)}</select>
+      <select value={productId} onChange={e=>setProductId(e.target.value)} className="w-full border rounded-xl p-3"><option value="">পণ্য নির্বাচন</option>{ledger.products.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>
+      <input type="number" step="any" value={qty} onChange={e=>setQty(e.target.value)} placeholder="ফেরতের পরিমাণ" className="w-full border rounded-xl p-3"/>
+      <input type="number" step="0.01" value={price} onChange={e=>setPrice(e.target.value)} placeholder="প্রতি ইউনিট ফেরত মূল্য ৳" className="w-full border rounded-xl p-3"/>
+      <button onClick={()=>{const [kind,id]=sourceId.split(':');const q=Number(qty),v=money(Number(price));if(!id||!productId||q<=0||!Number.isSafeInteger(v)||v<=0)return setError('সঠিক ইনভয়েস, পণ্য, পরিমাণ ও মূল্য দিন');if(kind==='sale'){const source=ledger.sales.find(x=>x.id===id);const original=source?.lines.filter(l=>l.productId===productId).reduce((n,l)=>n+l.quantity,0)??0;const already=ledger.saleReturns.filter(x=>x.saleId===id).flatMap(x=>x.lines).filter(l=>l.productId===productId).reduce((n,l)=>n+l.quantity,0);if(q>original-already)return setError('মূল বিক্রয়ের অবশিষ্ট পরিমাণের বেশি ফেরত দেওয়া যাবে না');const cost=source?.lines.find(l=>l.productId===productId)?.unitCostAtSale??0;const ret={id:generateId(),saleId:id,customerId:source!.customerId,date:new Date().toISOString(),lines:[{productId,quantity:q,refundUnitPrice:v,returnedUnitCost:cost}]};persist({...ledger,saleReturns:[...ledger.saleReturns,ret]});}else{const source=ledger.purchases.find(x=>x.id===id);const original=source?.lines.filter(l=>l.productId===productId).reduce((n,l)=>n+l.quantity,0)??0;const already=ledger.purchaseReturns.filter(x=>x.purchaseId===id).flatMap(x=>x.lines).filter(l=>l.productId===productId).reduce((n,l)=>n+l.quantity,0);if(q>original-already)return setError('মূল ক্রয়ের অবশিষ্ট পরিমাণের বেশি ফেরত দেওয়া যাবে না');const ret={id:generateId(),purchaseId:id,supplierId:source!.supplierId,date:new Date().toISOString(),lines:[{productId,quantity:q,unitCost:v}]};persist({...ledger,purchaseReturns:[...ledger.purchaseReturns,ret]});}setQty('');setPrice('');}}>রিটার্ন সংরক্ষণ</button>
+      <p className="text-xs text-gray-500">রিটার্ন মূল ইনভয়েসের সঙ্গে যুক্ত এবং অবশিষ্ট পরিমাণ যাচাই করা হয়। নগদ ফেরত/সমন্বয় আলাদা পেমেন্ট এন্ট্রি হিসেবে এখনো করতে হবে।</p>
+    </section>}
+    {tab==='expense'&&<section className="bg-white rounded-2xl p-4 space-y-3">
+      <h3 className="font-black">খরচ এন্ট্রি</h3>
+      <input value={expenseCategory} onChange={e=>setExpenseCategory(e.target.value)} placeholder="খরচের ক্যাটাগরি" className="w-full border rounded-xl p-3"/>
+      <input value={expenseDescription} onChange={e=>setExpenseDescription(e.target.value)} placeholder="খরচের বিবরণ" className="w-full border rounded-xl p-3"/>
+      <input type="number" step="0.01" value={amount} onChange={e=>setAmount(e.target.value)} placeholder="টাকার পরিমাণ ৳" className="w-full border rounded-xl p-3"/>
+      <button onClick={()=>{const v=money(Number(amount));if(!Number.isSafeInteger(v)||v<=0||!expenseCategory.trim())return setError('সঠিক খরচের তথ্য দিন');persist({...ledger,expenses:[...ledger.expenses,{id:generateId(),amount:v,date:new Date().toISOString(),category:expenseCategory.trim(),description:expenseDescription.trim()}]});setAmount('');setExpenseDescription('');}}>খরচ সংরক্ষণ</button>
+      <p className="text-sm text-gray-600">মোট খরচ: {formatCurrency(ledger.expenses.reduce((n,x)=>n+x.amount,0)/100)}</p>
+    </section>}
+    {tab==='cash'&&<section className="bg-white rounded-2xl p-4 space-y-3">
+      <h3 className="font-black">ক্যাশবুক</h3>
+      <select value={cashDirection} onChange={e=>setCashDirection(e.target.value as 'in'|'out')} className="w-full border rounded-xl p-3"><option value="in">নগদ জমা</option><option value="out">নগদ খরচ</option></select>
+      <input value={reason} onChange={e=>setReason(e.target.value)} placeholder="বিবরণ / উৎস" className="w-full border rounded-xl p-3"/>
+      <input type="number" step="0.01" value={amount} onChange={e=>setAmount(e.target.value)} placeholder="টাকার পরিমাণ ৳" className="w-full border rounded-xl p-3"/>
+      <button onClick={()=>{const v=money(Number(amount));if(!reason.trim()||!Number.isSafeInteger(v)||v<=0)return setError('সঠিক ক্যাশ এন্ট্রি দিন');const entry={id:generateId(),amount:v,direction:cashDirection,date:new Date().toISOString(),source:reason.trim(),sourceId:generateId()};persist({...ledger,payments:ledger.payments,cashEntries:undefined} as never);const old=JSON.parse(localStorage.getItem('amar_khata_manual_cash_v1')||'[]');old.push(entry);localStorage.setItem('amar_khata_manual_cash_v1',JSON.stringify(old));setMessage('ক্যাশ এন্ট্রি সংরক্ষণ হয়েছে');setAmount('');setReason('');}}>ক্যাশ এন্ট্রি সংরক্ষণ</button>
+      <p className="text-xs text-gray-500">ম্যানুয়াল ক্যাশবুক আলাদা লোকাল কী-তে সংরক্ষিত হচ্ছে।</p>
+    </section>}
     {tab==='summary'&&<section className="bg-white rounded-2xl p-4 space-y-3">
       <h3 className="font-black">দোকানের সারাংশ</h3>
       <div className="grid grid-cols-2 gap-3"><div className="bg-blue-50 p-3 rounded-xl"><small>পণ্য</small><p className="text-xl font-black">{ledger.products.length}</p></div><div className="bg-emerald-50 p-3 rounded-xl"><small>মোট ইউনিট স্টক</small><p className="text-xl font-black">{totalStock}</p></div><div className="bg-gray-50 p-3 rounded-xl"><small>ক্রয় ইনভয়েস</small><p className="text-xl font-black">{ledger.purchases.length}</p></div><div className="bg-gray-50 p-3 rounded-xl"><small>বিক্রয় ইনভয়েস</small><p className="text-xl font-black">{ledger.sales.length}</p></div></div>
-      <p className="text-xs text-gray-500">এই সারাংশে এখনো পূর্ণ নগদবই বা লাভ-ক্ষতি দেখানো হয় না।</p>
+      <p className="text-xs text-gray-600">খরচ: {formatCurrency(ledger.expenses.reduce((n,e)=>n+e.amount,0)/100)}</p><p className="text-xs text-gray-600">রিটার্ন: বিক্রয় {ledger.saleReturns.length} · ক্রয় {ledger.purchaseReturns.length}</p><p className="text-xs text-gray-500">ক্রয়-বিক্রয়, রিটার্ন ও খরচের ভিত্তিতে পূর্ণ লাভ-ক্ষতি রিপোর্ট পরবর্তী হিসাব-সমন্বয়ের অংশ।</p>
     </section>}
   </div>;
 }
