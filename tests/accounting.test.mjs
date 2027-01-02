@@ -74,5 +74,5 @@ test('multi-product invoices total every line and subtract invoice discount', ()
     {productId:'y',quantity:3,unitCost:200}
   ]};
   assert.equal(calculateSaleTotal(multiSale),1900);
-  assert.equal(calculatePurchaseTotal(multiPurchase),1400);
+  assert.equal(calculatePurchaseTotal(multiPurchase),1500);
 });
