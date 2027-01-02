@@ -20,5 +20,8 @@ This foundation uses Supabase Auth and Postgres Row Level Security. It does not 
 ## Conflict policy
 Never use last-write-wins for accounting data. Show both device and cloud versions and let the user choose which full snapshot to keep, after offering a backup. Never auto-retry a conflict with the newer revision.
 
+## Device PIN
+The legacy 4-digit local PIN is deliberately not uploaded to the cloud. It is not account authentication and remains device-local; cloud access is controlled by the Supabase email/password session. Do not treat the old PIN as a secure login credential.
+
 ## Important
 These files are infrastructure, not proof that cloud sync is active. No Supabase project or credentials exist in this repository yet. Keep sync visibly disabled until provisioning and full UI integration tests are complete. Existing browser data is not deleted by this migration.
