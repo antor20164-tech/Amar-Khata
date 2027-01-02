@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { emptyShopLedger, loadShopLedger, saveShopLedger, type ShopLedger } from './domain/shopLedgerStorage';
-import { calculateStock, calculateProfitLoss, calculateCashbook, calculatePurchaseTotal, calculateSaleTotal } from './domain/shopAccounting';
+import { calculateStock, calculateProfitLoss, calculateCashbook, type CashEntry } from './domain/shopAccounting';
 import { generateId, formatCurrency } from './utils/formatters';
 
 type Tab = 'products' | 'stock' | 'purchase' | 'sale' | 'returns' | 'expense' | 'cash' | 'summary';
@@ -24,9 +24,10 @@ export default function ShopManagement() {
   const [expenseCategory,setExpenseCategory]=useState('দোকান খরচ');
   const [expenseDescription,setExpenseDescription]=useState('');
   const [cashDirection,setCashDirection]=useState<'in'|'out'>('in');
+  const [cashEntries,setCashEntries]=useState<CashEntry[]>([]);
 
   useEffect(()=> {
-    try { setLedger(loadShopLedger(localStorage)); }
+    try { setLedger(loadShopLedger(localStorage)); setCashEntries(JSON.parse(localStorage.getItem('amar_khata_manual_cash_v1')||'[]')); }
     catch(e) { setError(e instanceof Error ? e.message : 'ডেটা পড়া যায়নি'); }
   },[]);
   const persist=(next:ShopLedger)=>{
@@ -129,8 +130,8 @@ export default function ShopManagement() {
       <select value={cashDirection} onChange={e=>setCashDirection(e.target.value as 'in'|'out')} className="w-full border rounded-xl p-3"><option value="in">নগদ জমা</option><option value="out">নগদ খরচ</option></select>
       <input value={reason} onChange={e=>setReason(e.target.value)} placeholder="বিবরণ / উৎস" className="w-full border rounded-xl p-3"/>
       <input type="number" step="0.01" value={amount} onChange={e=>setAmount(e.target.value)} placeholder="টাকার পরিমাণ ৳" className="w-full border rounded-xl p-3"/>
-      <button onClick={()=>{const v=money(Number(amount));if(!reason.trim()||!Number.isSafeInteger(v)||v<=0)return setError('সঠিক ক্যাশ এন্ট্রি দিন');const entry={id:generateId(),amount:v,direction:cashDirection,date:new Date().toISOString(),source:reason.trim(),sourceId:generateId()};persist({...ledger,payments:ledger.payments,cashEntries:undefined} as never);const old=JSON.parse(localStorage.getItem('amar_khata_manual_cash_v1')||'[]');old.push(entry);localStorage.setItem('amar_khata_manual_cash_v1',JSON.stringify(old));setMessage('ক্যাশ এন্ট্রি সংরক্ষণ হয়েছে');setAmount('');setReason('');}}>ক্যাশ এন্ট্রি সংরক্ষণ</button>
-      <p className="text-xs text-gray-500">ম্যানুয়াল ক্যাশবুক আলাদা লোকাল কী-তে সংরক্ষিত হচ্ছে।</p>
+      <button onClick={()=>{const v=money(Number(amount));if(!reason.trim()||!Number.isSafeInteger(v)||v<=0)return setError('সঠিক ক্যাশ এন্ট্রি দিন');const entry={id:generateId(),amount:v,direction:cashDirection,date:new Date().toISOString(),source:reason.trim(),sourceId:generateId()};const next=[...cashEntries,entry];try{localStorage.setItem('amar_khata_manual_cash_v1',JSON.stringify(next));setCashEntries(next);setMessage('ক্যাশ এন্ট্রি সংরক্ষণ হয়েছে');setError('');}catch{setError('ক্যাশবুক সংরক্ষণ করা যায়নি');}setAmount('');setReason('');}}>ক্যাশ এন্ট্রি সংরক্ষণ</button>
+      <p className="text-sm">জমা: {formatCurrency(calculateCashbook(cashEntries).moneyIn/100)} · খরচ: {formatCurrency(calculateCashbook(cashEntries).moneyOut/100)} · ব্যালেন্স: {formatCurrency(calculateCashbook(cashEntries).balance/100)}</p><div className="divide-y">{cashEntries.map(x=><div key={x.id} className="py-2 flex justify-between text-sm"><span>{x.source}</span><b>{x.direction==='in'?'+':'−'}{formatCurrency(x.amount/100)}</b></div>)}</div>
     </section>}
     {tab==='summary'&&<section className="bg-white rounded-2xl p-4 space-y-3">
       <h3 className="font-black">দোকানের সারাংশ</h3>
