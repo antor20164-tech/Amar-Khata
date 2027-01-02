@@ -46,3 +46,18 @@ test('failed write restores the previous shop ledger snapshot', () => {
   assert.throws(() => saveShopLedger(storage, { ...original, products: [{id:'x',name:'Rice',categoryId:'c',unitId:'kg',active:true}] }), /quota exceeded/);
   assert.equal(storage.getItem(SHOP_LEDGER_STORAGE_KEY), before);
 });
+
+
+test('cashbook entries are saved and restored with the shop ledger', () => {
+  const storage = new MemoryStorage();
+  const ledger = { ...emptyShopLedger(), cashEntries: [{id:'cash1',amount:12500,direction:'in',date:'2027-01-02',source:'opening cash',sourceId:'manual1'}] };
+  saveShopLedger(storage, ledger);
+  assert.deepEqual(loadShopLedger(storage).cashEntries, ledger.cashEntries);
+});
+
+test('older shop ledgers migrate with an empty cashbook', () => {
+  const storage = new MemoryStorage();
+  const older = { ...emptyShopLedger() }; delete older.cashEntries;
+  storage.setItem(SHOP_LEDGER_STORAGE_KEY, JSON.stringify(older));
+  assert.deepEqual(loadShopLedger(storage).cashEntries, []);
+});
