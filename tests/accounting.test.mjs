@@ -76,3 +76,13 @@ test('multi-product invoices total every line and subtract invoice discount', ()
   assert.equal(calculateSaleTotal(multiSale),1900);
   assert.equal(calculatePurchaseTotal(multiPurchase),1500);
 });
+
+test('opening customer and supplier balances are included in due calculations', () => {
+  assert.equal(calculateCustomerBalance('cus',[sale],[sr],[],750),3150);
+  assert.equal(calculateSupplierBalance('sup',[purchase],[pr],[],900),3400);
+});
+test('party master records require valid contact and non-negative opening due', () => {
+  const base={products:[{id:'x',name:'Rice',categoryId:'c',unitId:'kg',active:true}],purchases:[purchase],purchaseReturns:[pr],sales:[sale],saleReturns:[sr],adjustments:[],payments:[],expenses:[]};
+  assert.throws(()=>validateShopLedger({...base,parties:[{id:'cus',type:'supplier',name:'Wrong type',phone:'',address:'',openingBalance:0,active:true}]}),/customer master record missing/);
+  assert.throws(()=>validateShopLedger({...base,parties:[{id:'cus',type:'customer',name:'',phone:'',address:'',openingBalance:-1,active:true}]}),/invalid party/);
+});
