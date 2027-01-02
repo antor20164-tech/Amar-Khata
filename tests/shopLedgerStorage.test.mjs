@@ -79,3 +79,15 @@ test('empty shop ledger starts with one active default category and unit', () =>
   assert.equal(ledger.categories.some(x=>x.active), true);
   assert.equal(ledger.units.some(x=>x.active), true);
 });
+
+test('legacy customer and supplier names migrate to separate typed master IDs', () => {
+  const storage = new MemoryStorage();
+  const legacy = { schemaVersion:1, products:[], categories:[], units:[], purchases:[{id:'p',supplierId:'Rahim',date:'2027-01-01',lines:[{productId:'x',quantity:1,unitCost:100}]}],purchaseReturns:[],sales:[{id:'s',customerId:'Rahim',date:'2027-01-01',lines:[{productId:'x',quantity:1,unitPrice:200,unitCostAtSale:100}]}],saleReturns:[],adjustments:[],payments:[],expenses:[] };
+  legacy.products=[{id:'x',name:'Rice',categoryId:'c',unitId:'kg',active:true}];
+  storage.setItem(SHOP_LEDGER_STORAGE_KEY, JSON.stringify(legacy));
+  const loaded=loadShopLedger(storage);
+  assert.equal(loaded.parties.length,2);
+  assert.notEqual(loaded.sales[0].customerId,loaded.purchases[0].supplierId);
+  assert.equal(loaded.parties.find(p=>p.id===loaded.sales[0].customerId).type,'customer');
+  assert.equal(loaded.parties.find(p=>p.id===loaded.purchases[0].supplierId).type,'supplier');
+});
