@@ -1,0 +1,36 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  calculateStock, calculateSaleTotal, calculatePurchaseTotal,
+  calculateCustomerBalance, calculateSupplierBalance, calculateCashbook,
+  calculateProfitLoss, validateShopLedger
+} from '../domain/shopAccounting.ts';
+
+const purchase = { id:'p1', supplierId:'sup', date:'2027-01-01', lines:[{productId:'x',quantity:10,unitCost:500}] };
+const sale = { id:'s1', customerId:'cus', date:'2027-01-02', lines:[{productId:'x',quantity:4,unitPrice:800,unitCostAtSale:500}] };
+const pr = { id:'pr1', purchaseId:'p1', supplierId:'sup', date:'2027-01-03', lines:[{productId:'x',quantity:1,unitCost:500}] };
+const sr = { id:'sr1', saleId:'s1', customerId:'cus', date:'2027-01-04', lines:[{productId:'x',quantity:1,refundUnitPrice:800,returnedUnitCost:500}] };
+
+test('stock formula includes purchase, sale, both returns and adjustment', () => {
+  assert.equal(calculateStock('x',{purchases:[purchase],purchaseReturns:[pr],sales:[sale],saleReturns:[sr],adjustments:[{id:'a',productId:'x',quantityDelta:-1,reason:'damage',date:'2027-01-05'}]}),5);
+});
+test('invoice totals use quantity times unit price', () => {
+  assert.equal(calculateSaleTotal(sale),3200);
+  assert.equal(calculatePurchaseTotal(purchase),5000);
+});
+test('party balances subtract returns and allocated payments', () => {
+  assert.equal(calculateCustomerBalance('cus',[sale],[sr],[{id:'cp',partyId:'cus',amount:1000,date:'2027-01-05',direction:'in',method:'cash',sourceType:'sale',sourceId:'s1'}]),1400);
+  assert.equal(calculateSupplierBalance('sup',[purchase],[pr],[{id:'sp',partyId:'sup',amount:2000,date:'2027-01-05',direction:'out',method:'bank',sourceType:'purchase',sourceId:'p1'}]),2500);
+});
+test('cashbook excludes invoices and counts only actual movements', () => {
+  assert.deepEqual(calculateCashbook([{id:'1',amount:1000,direction:'in',date:'2027-01-01',source:'receipt',sourceId:'s1'},{id:'2',amount:300,direction:'out',date:'2027-01-02',source:'expense',sourceId:'e1'}]),{moneyIn:1000,moneyOut:300,balance:700});
+});
+test('profit reverses returned sale revenue and returned stock cost', () => {
+  assert.deepEqual(calculateProfitLoss([sale],[sr],[{id:'e',amount:200,date:'2027-01-05',category:'rent',description:'shop rent'}]),{grossSales:3200,salesReturns:800,netSales:2400,costOfGoodsSold:2000,returnedCost:500,netCostOfGoodsSold:1500,totalExpenses:200,netProfit:700});
+});
+test('ledger rejects duplicate IDs and missing source documents', () => {
+  const base={products:[{id:'x',name:'Rice',categoryId:'c',unitId:'kg',active:true}],purchases:[purchase],purchaseReturns:[pr],sales:[sale],saleReturns:[sr],adjustments:[],payments:[],expenses:[]};
+  assert.doesNotThrow(()=>validateShopLedger(base));
+  assert.throws(()=>validateShopLedger({...base,purchases:[purchase,purchase]}),/duplicate/);
+  assert.throws(()=>validateShopLedger({...base,saleReturns:[{...sr,saleId:'missing'}]}),/missing source/);
+});
