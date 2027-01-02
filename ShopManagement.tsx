@@ -56,7 +56,11 @@ export default function ShopManagement() {
     } else {
       const available=stock(productId);
       if(q>available) return setError('পর্যাপ্ত স্টক নেই');
-      const doc={id:generateId(),customerId:party.trim(),date,lines:[{productId,quantity:q,unitPrice:p,unitCostAtSale:0}]};
+      const purchasedQty=ledger.purchases.reduce((n,d)=>n+d.lines.filter(l=>l.productId===productId).reduce((m,l)=>m+l.quantity,0),0);
+      const purchasedValue=ledger.purchases.reduce((n,d)=>n+d.lines.filter(l=>l.productId===productId).reduce((m,l)=>m+l.quantity*l.unitCost,0),0);
+      if(purchasedQty<=0) return setError('এই পণ্যের ক্রয়মূল্য নেই; আগে ক্রয় এন্ট্রি দিন');
+      const avgCost=Math.round(purchasedValue/purchasedQty);
+      const doc={id:generateId(),customerId:party.trim(),date,lines:[{productId,quantity:q,unitPrice:p,unitCostAtSale:avgCost}]};
       persist({...ledger,sales:[...ledger.sales,doc]});
     }
     setQty('');setPrice('');setParty('');
