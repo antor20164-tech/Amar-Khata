@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { Customer, Transaction, CustomerSummary, BusinessProfile } from './types';
 import ShopManagement from './ShopManagement';
+import CloudAuthGate from './cloud/CloudAuthGate';
 import { formatCurrency, formatDate, generateId } from './utils/formatters';
 import { jsPDF } from 'jspdf';
 import html2canvas from 'html2canvas';
@@ -167,7 +168,7 @@ const PinModal: React.FC<PinModalProps> = ({ isOpen, onClose, onSuccess, savedPi
   );
 };
 
-const App: React.FC = () => {
+const LocalApp: React.FC = () => {
   // State
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [isDataLoaded, setIsDataLoaded] = useState(false);
@@ -1105,5 +1106,7 @@ const App: React.FC = () => {
     </div>
   );
 };
+
+const App: React.FC = () => <CloudAuthGate><LocalApp /></CloudAuthGate>;
 
 export default App;
