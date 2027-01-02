@@ -3,7 +3,7 @@ import { emptyShopLedger, loadShopLedger, saveShopLedger, type ShopLedger } from
 import { calculateStock, calculateProfitLoss, calculateCashbook, type CashEntry } from './domain/shopAccounting';
 import { generateId, formatCurrency } from './utils/formatters';
 
-type Tab = 'products' | 'stock' | 'purchase' | 'sale' | 'returns' | 'expense' | 'cash' | 'summary';
+type Tab = 'products' | 'stock' | 'purchase' | 'sale' | 'payments' | 'returns' | 'expense' | 'cash' | 'summary';
 const money = (value:number) => Math.round(value * 100);
 
 export default function ShopManagement() {
@@ -21,6 +21,7 @@ export default function ShopManagement() {
   const [price,setPrice]=useState('');
   const [reason,setReason]=useState('');
   const [sourceId,setSourceId]=useState('');
+  const [paymentKind,setPaymentKind]=useState<'sale'|'purchase'>('sale');
   const [expenseCategory,setExpenseCategory]=useState('দোকান খরচ');
   const [expenseDescription,setExpenseDescription]=useState('');
   const [cashDirection,setCashDirection]=useState<'in'|'out'>('in');
@@ -36,7 +37,7 @@ export default function ShopManagement() {
   };
   const stock=(id:string)=>calculateStock(id,ledger);
   const selected=ledger.products.find(p=>p.id===productId);
-  const tabs:[Tab,string][]=[['products','পণ্য'],['stock','স্টক'],['purchase','ক্রয়'],['sale','বিক্রয়'],['returns','রিটার্ন'],['expense','খরচ'],['cash','ক্যাশবুক'],['summary','রিপোর্ট']];
+  const tabs:[Tab,string][]=[['products','পণ্য'],['stock','স্টক'],['purchase','ক্রয়'],['sale','বিক্রয়'],['payments','পেমেন্ট'],['returns','রিটার্ন'],['expense','খরচ'],['cash','ক্যাশবুক'],['summary','রিপোর্ট']];
   const addProduct=(e:React.FormEvent)=>{
     e.preventDefault();
     if(!name.trim()) return setError('পণ্যের নাম লিখুন');
@@ -108,6 +109,14 @@ export default function ShopManagement() {
       </form>
       <p className="text-xs text-amber-700">এই প্রাথমিক ফর্মে একবারে একটি পণ্য এন্ট্রি হয়; একাধিক পণ্য/বিভক্ত পেমেন্ট ও রিটার্ন এখনো যুক্ত হয়নি।</p>
     </section>}
+    {tab==='payments'&&<section className="bg-white rounded-2xl p-4 space-y-3">
+      <h3 className="font-black">ক্রেতা / সরবরাহকারী পেমেন্ট</h3>
+      <select value={paymentKind} onChange={e=>setPaymentKind(e.target.value as 'sale'|'purchase')} className="w-full border rounded-xl p-3"><option value="sale">ক্রেতার জমা</option><option value="purchase">সরবরাহকারীকে পরিশোধ</option></select>
+      <select value={sourceId} onChange={e=>setSourceId(e.target.value)} className="w-full border rounded-xl p-3"><option value="">ইনভয়েস নির্বাচন</option>{(paymentKind==='sale'?ledger.sales:ledger.purchases).map(d=><option key={d.id} value={d.id}>{paymentKind==='sale'?d.customerId:d.supplierId} · {new Date(d.date).toLocaleDateString('bn-BD')}</option>)}</select>
+      <input type="number" step="0.01" value={amount} onChange={e=>setAmount(e.target.value)} placeholder="পেমেন্টের পরিমাণ ৳" className="w-full border rounded-xl p-3"/>
+      <button onClick={()=>{const v=money(Number(amount));const sale=paymentKind==='sale'?ledger.sales.find(x=>x.id===sourceId):undefined;const purchase=paymentKind==='purchase'?ledger.purchases.find(x=>x.id===sourceId):undefined;const partyId=sale?.customerId??purchase?.supplierId;if(!partyId||!Number.isSafeInteger(v)||v<=0)return setError('ইনভয়েস ও পেমেন্টের পরিমাণ দিন');const payment={id:generateId(),partyId,amount:v,date:new Date().toISOString(),direction:paymentKind==='sale'?'in' as const:'out' as const,method:'cash' as const,sourceType:paymentKind,sourceId};persist({...ledger,payments:[...ledger.payments,payment]});setAmount('');}}>পেমেন্ট সংরক্ষণ</button>
+      <p className="text-xs text-gray-500">একই ইনভয়েসে একাধিক আংশিক পেমেন্ট যোগ করা যায়। বাকি হিসাব ইনভয়েসের মোট থেকে পেমেন্ট বাদ দিয়ে নির্ণয় করা হয়।</p>
+    </section>}
     {tab==='returns'&&<section className="bg-white rounded-2xl p-4 space-y-3">
       <h3 className="font-black">বিক্রয় / ক্রয় রিটার্ন</h3>
       <select value={sourceId} onChange={e=>setSourceId(e.target.value)} className="w-full border rounded-xl p-3"><option value="">মূল ইনভয়েস নির্বাচন</option>{ledger.sales.map(d=><option key={d.id} value={'sale:'+d.id}>বিক্রয় · {d.customerId} · {new Date(d.date).toLocaleDateString('bn-BD')}</option>)}{ledger.purchases.map(d=><option key={d.id} value={'purchase:'+d.id}>ক্রয় · {d.supplierId} · {new Date(d.date).toLocaleDateString('bn-BD')}</option>)}</select>
@@ -136,7 +145,7 @@ export default function ShopManagement() {
     {tab==='summary'&&<section className="bg-white rounded-2xl p-4 space-y-3">
       <h3 className="font-black">দোকানের সারাংশ</h3>
       <div className="grid grid-cols-2 gap-3"><div className="bg-blue-50 p-3 rounded-xl"><small>পণ্য</small><p className="text-xl font-black">{ledger.products.length}</p></div><div className="bg-emerald-50 p-3 rounded-xl"><small>মোট ইউনিট স্টক</small><p className="text-xl font-black">{totalStock}</p></div><div className="bg-gray-50 p-3 rounded-xl"><small>ক্রয় ইনভয়েস</small><p className="text-xl font-black">{ledger.purchases.length}</p></div><div className="bg-gray-50 p-3 rounded-xl"><small>বিক্রয় ইনভয়েস</small><p className="text-xl font-black">{ledger.sales.length}</p></div></div>
-      <p className="text-xs text-gray-600">খরচ: {formatCurrency(ledger.expenses.reduce((n,e)=>n+e.amount,0)/100)}</p><p className="text-xs text-gray-600">রিটার্ন: বিক্রয় {ledger.saleReturns.length} · ক্রয় {ledger.purchaseReturns.length}</p><p className="text-xs text-gray-500">ক্রয়-বিক্রয়, রিটার্ন ও খরচের ভিত্তিতে পূর্ণ লাভ-ক্ষতি রিপোর্ট পরবর্তী হিসাব-সমন্বয়ের অংশ।</p>
+      <p className="text-xs text-gray-600">খরচ: {formatCurrency(ledger.expenses.reduce((n,e)=>n+e.amount,0)/100)}</p><p className="text-xs text-gray-600">রিটার্ন: বিক্রয় {ledger.saleReturns.length} · ক্রয় {ledger.purchaseReturns.length}</p><div className="border-t pt-3"><b>লাভ-ক্ষতির হিসাব (পোস্টকৃত বিক্রয়)</b><p className="text-sm">নিট বিক্রয়: {formatCurrency(calculateProfitLoss(ledger.sales,ledger.saleReturns,ledger.expenses).netSales/100)}</p><p className="text-sm">বিক্রিত পণ্যের খরচ: {formatCurrency(calculateProfitLoss(ledger.sales,ledger.saleReturns,ledger.expenses).netCostOfGoodsSold/100)}</p><p className="text-sm font-black">নিট লাভ: {formatCurrency(calculateProfitLoss(ledger.sales,ledger.saleReturns,ledger.expenses).netProfit/100)}</p></div><p className="text-xs text-gray-500">নোট: বিক্রয়ের COGS বর্তমান গড় ক্রয়মূল্যের ভিত্তিতে এন্ট্রির সময় রেকর্ড হয়; রিটার্ন ও খরচ প্রতিফলিত হয়।</p>
     </section>}
   </div>;
 }
