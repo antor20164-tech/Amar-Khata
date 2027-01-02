@@ -61,5 +61,18 @@ test('invoice payment cap is reduced by linked returns', () => {
 });
 test('ledger rejects adjustments that would make stock negative', () => {
   const base={products:[{id:'x',name:'Rice',categoryId:'c',unitId:'kg',active:true}],purchases:[purchase],purchaseReturns:[pr],sales:[sale],saleReturns:[sr],adjustments:[],payments:[],expenses:[]};
-  assert.throws(()=>validateShopLedger({...base,adjustments:[{id:'a',productId:'x',quantityDelta:-6,reason:'correction',date:'2027-01-06'}]}),/negative/);
+  assert.throws(()=>validateShopLedger({...base,adjustments:[{id:'a',productId:'x',quantityDelta:-7,reason:'correction',date:'2027-01-06'}]}),/negative/);
+});
+
+test('multi-product invoices total every line and subtract invoice discount', () => {
+  const multiSale={id:'sm',customerId:'cus',date:'2027-01-07',discount:300,lines:[
+    {productId:'x',quantity:2,unitPrice:800,unitCostAtSale:500},
+    {productId:'y',quantity:3,unitPrice:200,unitCostAtSale:100}
+  ]};
+  const multiPurchase={id:'pm',supplierId:'sup',date:'2027-01-07',discount:100,lines:[
+    {productId:'x',quantity:2,unitCost:500},
+    {productId:'y',quantity:3,unitCost:200}
+  ]};
+  assert.equal(calculateSaleTotal(multiSale),1900);
+  assert.equal(calculatePurchaseTotal(multiPurchase),1400);
 });
