@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { emptyShopLedger, loadShopLedger, saveShopLedger, type ShopLedger } from './domain/shopLedgerStorage';
 import { calculateStock, calculateProfitLoss, calculateCashbook } from './domain/shopAccounting';
 import { generateId, formatCurrency } from './utils/formatters';
+import CatalogManagement from './CatalogManagement';
 
 type DraftLine = { productId: string; quantity: number; unitPrice: number };
 type Tab = 'products' | 'stock' | 'purchase' | 'sale' | 'payments' | 'returns' | 'expense' | 'cash' | 'summary';
@@ -13,8 +14,8 @@ export default function ShopManagement() {
   const [error,setError]=useState('');
   const [message,setMessage]=useState('');
   const [name,setName]=useState('');
-  const [category,setCategory]=useState('সাধারণ');
-  const [unit,setUnit]=useState('পিস');
+  const [category,setCategory]=useState('cat-general');
+  const [unit,setUnit]=useState('unit-piece');
   const [party,setParty]=useState('');
   const [amount,setAmount]=useState('');
   const [productId,setProductId]=useState('');
@@ -48,7 +49,8 @@ export default function ShopManagement() {
   const addProduct=(e:React.FormEvent)=>{
     e.preventDefault();
     if(!name.trim()) return setError('পণ্যের নাম লিখুন');
-    const next={...ledger,products:[...ledger.products,{id:generateId(),name:name.trim(),categoryId:category.trim()||'সাধারণ',unitId:unit.trim()||'পিস',active:true}]};
+    if(!ledger.categories.some(x=>x.id===category&&x.active)||!ledger.units.some(x=>x.id===unit&&x.active)) return setError('সক্রিয় ক্যাটাগরি ও ইউনিট নির্বাচন করুন');
+    const next={...ledger,products:[...ledger.products,{id:generateId(),name:name.trim(),categoryId:category,unitId:unit,active:true}]};
     persist(next); setName('');
   };
   const addAdjustment=(e:React.FormEvent)=>{
@@ -114,11 +116,12 @@ export default function ShopManagement() {
       <h3 className="font-black">নতুন পণ্য যোগ</h3>
       <form onSubmit={addProduct} className="grid grid-cols-1 gap-3">
         <input value={name} onChange={e=>setName(e.target.value)} placeholder="পণ্যের নাম" className="border rounded-xl p-3"/>
-        <div className="grid grid-cols-2 gap-2"><input value={category} onChange={e=>setCategory(e.target.value)} placeholder="ক্যাটাগরি" className="border rounded-xl p-3"/><input value={unit} onChange={e=>setUnit(e.target.value)} placeholder="ইউনিট" className="border rounded-xl p-3"/></div>
+        <div className="grid grid-cols-2 gap-2"><select value={category} onChange={e=>setCategory(e.target.value)} className="border rounded-xl p-3"><option value="">ক্যাটাগরি নির্বাচন</option>{ledger.categories.filter(x=>x.active).map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select><select value={unit} onChange={e=>setUnit(e.target.value)} className="border rounded-xl p-3"><option value="">ইউনিট নির্বাচন</option>{ledger.units.filter(x=>x.active).map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
         <button className="bg-blue-600 text-white p-3 rounded-xl font-bold">পণ্য সংরক্ষণ</button>
       </form>
-      <div className="divide-y">{ledger.products.map(p=><div key={p.id} className="py-3 flex justify-between gap-2"><div><b>{p.name}</b><p className="text-xs text-gray-500">{p.categoryId} · {p.unitId}</p></div><span className="font-bold">{stock(p.id)} {p.unitId}</span></div>)}</div>
+      <div className="divide-y">{ledger.products.map(p=><div key={p.id} className="py-3 flex justify-between gap-2"><div><b>{p.name}</b><p className="text-xs text-gray-500">{ledger.categories.find(x=>x.id===p.categoryId)?.name ?? p.categoryId} · {ledger.units.find(x=>x.id===p.unitId)?.name ?? p.unitId}</p></div><span className="font-bold">{stock(p.id)} {p.unitId}</span></div>)}</div>
     </section>}
+    {tab==='products'&&<CatalogManagement ledger={ledger} onSave={persist}/>}
     {tab==='stock'&&<section className="bg-white rounded-2xl p-4 space-y-3">
       <h3 className="font-black">স্টক সমন্বয়</h3>
       <form onSubmit={addAdjustment} className="space-y-3">
