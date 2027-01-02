@@ -3,6 +3,7 @@ import { emptyShopLedger, loadShopLedger, saveShopLedger, type ShopLedger } from
 import { calculateStock, calculateProfitLoss, calculateCashbook } from './domain/shopAccounting';
 import { generateId, formatCurrency } from './utils/formatters';
 
+type DraftLine = { productId: string; quantity: number; unitPrice: number };
 type Tab = 'products' | 'stock' | 'purchase' | 'sale' | 'payments' | 'returns' | 'expense' | 'cash' | 'summary';
 const money = (value:number) => Math.round(value * 100);
 
@@ -25,6 +26,8 @@ export default function ShopManagement() {
   const [expenseCategory,setExpenseCategory]=useState('দোকান খরচ');
   const [expenseDescription,setExpenseDescription]=useState('');
   const [cashDirection,setCashDirection]=useState<'in'|'out'>('in');
+  const [draftLines,setDraftLines]=useState<DraftLine[]>([]);
+  const [discount,setDiscount]=useState('0');
 
   useEffect(()=> {
     try { setLedger(loadShopLedger(localStorage)); }
@@ -57,26 +60,45 @@ export default function ShopManagement() {
   };
   const addDocument=(kind:'purchase'|'sale')=>(e:React.FormEvent)=>{
     e.preventDefault();
-    const q=Number(qty), p=money(Number(price));
-    if(!selected||!party.trim()||!Number.isFinite(q)||q<=0||!Number.isSafeInteger(p)||p<=0) return setError('সব তথ্য সঠিকভাবে পূরণ করুন');
+    if(!party.trim()||draftLines.length===0) return setError('ক্রেতা/সরবরাহকারী ও অন্তত একটি পণ্য দিন');
+    const invoiceDiscount=money(Number(discount));
+    const subtotal=draftLines.reduce((n,l)=>n+l.quantity*l.unitPrice,0);
+    if(!Number.isSafeInteger(invoiceDiscount)||invoiceDiscount<0||invoiceDiscount>subtotal) return setError('ছাড় ইনভয়েসের মোট দরের মধ্যে হতে হবে');
+    if(kind==='sale') {
+      for(const line of draftLines) {
+        const available=stock(line.productId);
+        const reserved=draftLines.filter(x=>x.productId===line.productId).reduce((n,x)=>n+x.quantity,0);
+        if(reserved>available) return setError('পর্যাপ্ত স্টক নেই');
+      }
+    }
     const date=new Date().toISOString();
     if(kind==='purchase') {
-      const doc={id:generateId(),supplierId:party.trim(),date,lines:[{productId,quantity:q,unitCost:p}]};
+      const doc={id:generateId(),supplierId:party.trim(),date,discount:invoiceDiscount,lines:draftLines.map(l=>({productId:l.productId,quantity:l.quantity,unitCost:l.unitPrice}))};
       persist({...ledger,purchases:[...ledger.purchases,doc]});
     } else {
-      const available=stock(productId);
-      if(q>available) return setError('পর্যাপ্ত স্টক নেই');
-      const purchasedQty=ledger.purchases.reduce((n,d)=>n+d.lines.filter(l=>l.productId===productId).reduce((m,l)=>m+l.quantity,0),0);
-      const purchasedValue=ledger.purchases.reduce((n,d)=>n+d.lines.filter(l=>l.productId===productId).reduce((m,l)=>m+l.quantity*l.unitCost,0),0);
-      const returnedQty=ledger.purchaseReturns.reduce((n,d)=>n+d.lines.filter(l=>l.productId===productId).reduce((m,l)=>m+l.quantity,0),0);
-      const returnedValue=ledger.purchaseReturns.reduce((n,d)=>n+d.lines.filter(l=>l.productId===productId).reduce((m,l)=>m+l.quantity*l.unitCost,0),0);
-      const netQty=purchasedQty-returnedQty, netValue=purchasedValue-returnedValue;
-      if(netQty<=0||netValue<=0) return setError('এই পণ্যের কার্যকর ক্রয়মূল্য নেই; ক্রয়/রিটার্ন যাচাই করুন');
-      const avgCost=Math.round(netValue/netQty);
-      const doc={id:generateId(),customerId:party.trim(),date,lines:[{productId,quantity:q,unitPrice:p,unitCostAtSale:avgCost}]};
+      const saleLines=draftLines.map(l=>{
+        const purchasedQty=ledger.purchases.reduce((n,d)=>n+d.lines.filter(x=>x.productId===l.productId).reduce((m,x)=>m+x.quantity,0),0);
+        const purchasedValue=ledger.purchases.reduce((n,d)=>n+d.lines.filter(x=>x.productId===l.productId).reduce((m,x)=>m+x.quantity*x.unitCost,0),0);
+        const returnedQty=ledger.purchaseReturns.reduce((n,d)=>n+d.lines.filter(x=>x.productId===l.productId).reduce((m,x)=>m+x.quantity,0),0);
+        const returnedValue=ledger.purchaseReturns.reduce((n,d)=>n+d.lines.filter(x=>x.productId===l.productId).reduce((m,x)=>m+x.quantity*x.unitCost,0),0);
+        const netQty=purchasedQty-returnedQty, netValue=purchasedValue-returnedValue;
+        if(netQty<=0||netValue<=0) throw new Error('এই পণ্যের কার্যকর ক্রয়মূল্য নেই; ক্রয়/রিটার্ন যাচাই করুন');
+        return {...l,unitCostAtSale:Math.round(netValue/netQty)};
+      });
+      const doc={id:generateId(),customerId:party.trim(),date,discount:invoiceDiscount,lines:saleLines};
       persist({...ledger,sales:[...ledger.sales,doc]});
     }
-    setQty('');setPrice('');setParty('');
+    setDraftLines([]);setQty('');setPrice('');setParty('');setDiscount('0');setProductId('');
+  };
+  const addDraftLine=()=>{
+    const q=Number(qty), unitPrice=money(Number(price));
+    if(!selected||!Number.isFinite(q)||q<=0||!Number.isSafeInteger(unitPrice)||unitPrice<=0) return setError('পণ্য, পরিমাণ ও একক দর সঠিকভাবে দিন');
+    if(tab==='sale') {
+      const reserved=draftLines.filter(x=>x.productId===productId).reduce((n,x)=>n+x.quantity,0);
+      if(reserved+q>stock(productId)) return setError('পর্যাপ্ত স্টক নেই');
+    }
+    setDraftLines(prev=>[...prev,{productId,quantity:q,unitPrice}]);
+    setQty('');setPrice('');setError('');
   };
   const totalStock=useMemo(()=>ledger.products.reduce((n,p)=>n+stock(p.id),0),[ledger]);
   const cashbookEntries=[...ledger.cashEntries,...ledger.payments.filter(p=>p.method==='cash').map(p=>({id:'payment:'+p.id,amount:p.amount,direction:p.direction,date:p.date,source:p.sourceType==='sale'?'ক্রেতার পেমেন্ট':p.sourceType==='purchase'?'সরবরাহকারী পেমেন্ট':p.sourceType,sourceId:p.id}))];
@@ -108,14 +130,18 @@ export default function ShopManagement() {
       <p className="text-xs text-gray-500">বর্তমান স্টক: {selected?stock(selected.id):'—'}</p>
     </section>}
     {(tab==='purchase'||tab==='sale')&&<section className="bg-white rounded-2xl p-4 space-y-3">
-      <h3 className="font-black">{tab==='purchase'?'ক্রয় এন্ট্রি':'বিক্রয় এন্ট্রি'}</h3>
-      <form onSubmit={addDocument(tab)} className="space-y-3">
-        <input value={party} onChange={e=>setParty(e.target.value)} placeholder={tab==='purchase'?'সরবরাহকারীর নাম/আইডি':'কাস্টমারের নাম/আইডি'} className="w-full border rounded-xl p-3"/>
-        <select value={productId} onChange={e=>setProductId(e.target.value)} className="w-full border rounded-xl p-3"><option value="">পণ্য নির্বাচন</option>{ledger.products.map(p=><option key={p.id} value={p.id}>{p.name} (স্টক {stock(p.id)})</option>)}</select>
-        <div className="grid grid-cols-2 gap-2"><input type="number" step="any" value={qty} onChange={e=>setQty(e.target.value)} placeholder="পরিমাণ" className="border rounded-xl p-3"/><input type="number" step="0.01" value={price} onChange={e=>setPrice(e.target.value)} placeholder="একক মূল্য ৳" className="border rounded-xl p-3"/></div>
-        <button className="w-full bg-blue-600 text-white p-3 rounded-xl font-bold">{tab==='purchase'?'ক্রয় সংরক্ষণ':'বিক্রয় সংরক্ষণ'}</button>
-      </form>
-      <p className="text-xs text-amber-700">এই প্রাথমিক ফর্মে একবারে একটি পণ্য এন্ট্রি হয়; একাধিক পণ্য/বিভক্ত পেমেন্ট ও রিটার্ন এখনো যুক্ত হয়নি।</p>
+      <h3 className="font-black">{tab==='purchase'?'নতুন ক্রয় ইনভয়েস':'নতুন বিক্রয় ইনভয়েস'}</h3>
+      <input value={party} onChange={e=>setParty(e.target.value)} placeholder={tab==='purchase'?'সরবরাহকারীর নাম/আইডি':'কাস্টমারের নাম/আইডি'} className="w-full border rounded-xl p-3"/>
+      <div className="rounded-xl border p-3 space-y-3">
+        <b>ইনভয়েসে পণ্য যোগ করুন</b>
+        <select value={productId} onChange={e=>setProductId(e.target.value)} className="w-full border rounded-xl p-3"><option value="">পণ্য নির্বাচন</option>{ledger.products.map(p=><option key={p.id} value={p.id}>{p.name} ({p.unitId}, স্টক {stock(p.id)})</option>)}</select>
+        <div className="grid grid-cols-2 gap-2"><input type="number" step="any" min="0.000001" value={qty} onChange={e=>setQty(e.target.value)} placeholder="পরিমাণ" className="border rounded-xl p-3"/><input type="number" step="0.01" min="0.01" value={price} onChange={e=>setPrice(e.target.value)} placeholder="একক দর ৳" className="border rounded-xl p-3"/></div>
+        <button type="button" onClick={addDraftLine} className="w-full bg-gray-100 text-gray-800 p-3 rounded-xl font-bold">+ ইনভয়েসে পণ্য যোগ</button>
+      </div>
+      {draftLines.length>0&&<div className="space-y-2"><b>ইনভয়েসের পণ্য ({draftLines.length})</b>{draftLines.map((line,index)=>{const p=ledger.products.find(x=>x.id===line.productId);return <div key={index} className="flex justify-between items-center gap-2 border-b py-2 text-sm"><span className="min-w-0">{p?.name} · {line.quantity} × {formatCurrency(line.unitPrice/100)}</span><b>{formatCurrency(line.quantity*line.unitPrice/100)}</b><button type="button" onClick={()=>setDraftLines(prev=>prev.filter((_,i)=>i!==index))} className="text-red-600">বাদ</button></div>})}</div>}
+      <div className="grid grid-cols-2 gap-2"><label className="text-sm">ছাড় (৳)<input type="number" min="0" step="0.01" value={discount} onChange={e=>setDiscount(e.target.value)} className="w-full border rounded-xl p-3"/></label><div className="text-sm self-end rounded-xl bg-blue-50 p-3">মোট: <b>{formatCurrency(Math.max(0,draftLines.reduce((n,l)=>n+l.quantity*l.unitPrice,0)-money(Number(discount)))/100)}</b></div></div>
+      <button type="button" onClick={()=>{const formEvent={preventDefault:()=>{}} as React.FormEvent;addDocument(tab)(formEvent);}} className="w-full bg-blue-600 text-white p-3 rounded-xl font-bold">{tab==='purchase'?'সম্পূর্ণ ক্রয় ইনভয়েস সংরক্ষণ':'সম্পূর্ণ বিক্রয় ইনভয়েস সংরক্ষণ'}</button>
+      <p className="text-xs text-gray-500">একই ইনভয়েসে একাধিক পণ্য যোগ, বাদ, পরিমাণ, একক দর ও ইনভয়েস ছাড় দিয়ে মোট হিসাব করা যাবে।</p>
     </section>}
     {tab==='payments'&&<section className="bg-white rounded-2xl p-4 space-y-3">
       <h3 className="font-black">ক্রেতা / সরবরাহকারী পেমেন্ট</h3>
