@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   calculateStock, calculateSaleTotal, calculatePurchaseTotal,
   calculateCustomerBalance, calculateSupplierBalance, calculateCashbook,
-  calculateProfitLoss, validateShopLedger
+  calculateProfitLoss, calculateLedgerCashbook, validateShopLedger
 } from '../domain/shopAccounting.ts';
 
 const purchase = { id:'p1', supplierId:'sup', date:'2027-01-01', lines:[{productId:'x',quantity:10,unitCost:500}] };
@@ -85,4 +85,18 @@ test('party master records require valid contact and non-negative opening due', 
   const base={products:[{id:'x',name:'Rice',categoryId:'c',unitId:'kg',active:true}],purchases:[purchase],purchaseReturns:[pr],sales:[sale],saleReturns:[sr],adjustments:[],payments:[],expenses:[]};
   assert.throws(()=>validateShopLedger({...base,parties:[{id:'cus',type:'supplier',name:'Wrong type',phone:'',address:'',openingBalance:0,active:true}]}),/customer master record missing/);
   assert.throws(()=>validateShopLedger({...base,parties:[{id:'cus',type:'customer',name:'',phone:'',address:'',openingBalance:-1,active:true}]}),/invalid party/);
+});
+
+test('cash-settled sales and purchase returns automatically update cashbook in opposite directions', () => {
+  const saleCash={...sr,id:'sr-cash',settlement:'cash'};
+  const purchaseCash={...pr,id:'pr-cash',settlement:'cash'};
+  assert.deepEqual(calculateLedgerCashbook({cashEntries:[],saleReturns:[saleCash],purchaseReturns:[purchaseCash]}),{moneyIn:500,moneyOut:800,balance:-300});
+});
+test('due-settled returns adjust balances without changing cashbook', () => {
+  assert.deepEqual(calculateLedgerCashbook({cashEntries:[],saleReturns:[sr],purchaseReturns:[pr]}),{moneyIn:0,moneyOut:0,balance:0});
+});
+test('cashbook return entries are derived once and never duplicated in stored entries', () => {
+  const ret={...sr,id:'sr-once',settlement:'cash'};
+  const result=calculateLedgerCashbook({cashEntries:[],saleReturns:[ret,ret],purchaseReturns:[]});
+  assert.equal(result.moneyOut,1600);
 });
