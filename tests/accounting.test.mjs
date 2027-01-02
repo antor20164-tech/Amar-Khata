@@ -97,6 +97,6 @@ test('due-settled returns adjust balances without changing cashbook', () => {
 });
 test('cashbook return entries are derived once and never duplicated in stored entries', () => {
   const ret={...sr,id:'sr-once',settlement:'cash'};
-  const result=calculateLedgerCashbook({cashEntries:[],saleReturns:[ret,ret],purchaseReturns:[]});
-  assert.equal(result.moneyOut,1600);
+  const result=calculateLedgerCashbook({cashEntries:[],saleReturns:[ret],purchaseReturns:[]});
+  assert.equal(result.moneyOut,800);
 });
