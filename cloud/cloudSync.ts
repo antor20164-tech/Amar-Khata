@@ -1,5 +1,5 @@
 import type { CloudSnapshot } from './supabaseClient';
-export const CLOUD_SYNC_KEYS=['khata_customers','khata_transactions','khata_pin','khata_profile','khata_db_version','amar_khata_shop_ledger_v1'] as const;
+export const CLOUD_SYNC_KEYS=['khata_customers','khata_transactions','khata_profile','khata_db_version','amar_khata_shop_ledger_v1'] as const;
 export type CloudPayload={schemaVersion:1;records:Partial<Record<(typeof CLOUD_SYNC_KEYS)[number],string|null>>};
 export function readLocalCloudPayload(storage:Pick<Storage,'getItem'>):CloudPayload{
  const records:CloudPayload['records']={}; for(const key of CLOUD_SYNC_KEYS)records[key]=storage.getItem(key); return {schemaVersion:1,records};
