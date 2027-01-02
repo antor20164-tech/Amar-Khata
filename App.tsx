@@ -25,6 +25,7 @@ import {
   Database
 } from 'lucide-react';
 import { Customer, Transaction, CustomerSummary, BusinessProfile } from './types';
+import ShopManagement from './ShopManagement';
 import { formatCurrency, formatDate, generateId } from './utils/formatters';
 import { jsPDF } from 'jspdf';
 import html2canvas from 'html2canvas';
@@ -171,7 +172,7 @@ const App: React.FC = () => {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [isDataLoaded, setIsDataLoaded] = useState(false);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [view, setView] = useState<'list' | 'detail' | 'add-customer' | 'settings' | 'reports'>('list');
+  const [view, setView] = useState<'list' | 'detail' | 'add-customer' | 'settings' | 'reports' | 'shop'>('list');
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [securityPin, setSecurityPin] = useState('1234');
@@ -951,6 +952,8 @@ const App: React.FC = () => {
             </div>
           )}
 
+          {view === 'shop' && <ShopManagement />}
+
           {view === 'reports' && (
             <div className="p-6 space-y-6 animate-fadeIn">
               <h2 className="text-2xl font-black text-gray-800 flex items-center gap-2">
@@ -1086,6 +1089,9 @@ const App: React.FC = () => {
           <footer className="bg-white/80 backdrop-blur-xl border-t border-gray-100 p-3 pb-6 flex justify-around items-center fixed bottom-0 left-0 right-0 max-w-md mx-auto z-[95] no-print shadow-[0_-10px_40px_rgba(0,0,0,0.05)] rounded-t-[2.5rem]">
             <button onClick={() => setView('list')} className={`flex flex-col items-center p-3 rounded-[1.5rem] transition-all ${view === 'list' ? 'text-blue-600 bg-blue-50 shadow-inner' : 'text-gray-400'}`}>
               <Users size={24} /><span className="text-[10px] font-black mt-1 uppercase tracking-tighter">কাস্টমার</span>
+            </button>
+            <button onClick={() => setView('shop')} className={`flex flex-col items-center p-3 rounded-[1.5rem] transition-all ${view === 'shop' ? 'text-blue-600 bg-blue-50 shadow-inner' : 'text-gray-400'}`}>
+              <Store size={24} /><span className="text-[10px] font-black mt-1 uppercase tracking-tighter">দোকান</span>
             </button>
             <button onClick={() => setView('reports')} className={`flex flex-col items-center p-3 rounded-[1.5rem] transition-all ${view === 'reports' ? 'text-blue-600 bg-blue-50 shadow-inner' : 'text-gray-400'}`}>
               <FileText size={24} /><span className="text-[10px] font-black mt-1 uppercase tracking-tighter">রিপোর্ট</span>
