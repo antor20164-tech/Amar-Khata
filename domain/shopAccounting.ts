@@ -11,9 +11,9 @@ export interface PurchaseLine { productId: Id; quantity: number; unitCost: numbe
 export interface SaleLine { productId: Id; quantity: number; unitPrice: number; unitCostAtSale: number }
 export interface StockAdjustment { id: Id; productId: Id; quantityDelta: number; reason: string; date: string }
 export interface Purchase { id: Id; supplierId: Id; date: string; lines: PurchaseLine[]; discount?: number }
-export interface PurchaseReturn { id: Id; purchaseId: Id; supplierId: Id; date: string; lines: PurchaseLine[] }
+export interface PurchaseReturn { id: Id; purchaseId: Id; supplierId: Id; date: string; lines: PurchaseLine[]; settlement?: 'cash' | 'due' }
 export interface Sale { id: Id; customerId: Id; date: string; lines: SaleLine[]; discount?: number }
-export interface SaleReturn { id: Id; saleId: Id; customerId: Id; date: string; lines: Array<{ productId: Id; quantity: number; refundUnitPrice: number; returnedUnitCost: number }> }
+export interface SaleReturn { id: Id; saleId: Id; customerId: Id; date: string; lines: Array<{ productId: Id; quantity: number; refundUnitPrice: number; returnedUnitCost: number }>; settlement?: 'cash' | 'due' }
 export interface Payment { id: Id; partyId: Id; amount: number; date: string; direction: 'in' | 'out'; method: 'cash' | 'bank' | 'other'; sourceType: 'sale' | 'purchase' | 'customer' | 'supplier'; sourceId: Id }
 export interface Expense { id: Id; amount: number; date: string; category: string; description: string }
 export interface CashEntry { id: Id; amount: number; direction: 'in' | 'out'; date: string; source: string; sourceId: Id }
@@ -181,6 +181,14 @@ export function calculateSupplierBalance(id:Id,purchases:Purchase[],returns:Purc
   return openingBalance + purchases.filter(p=>p.supplierId===id).reduce((n,p)=>n+calculatePurchaseTotal(p),0)
     - returns.filter(r=>r.supplierId===id).reduce((n,r)=>n+calculatePurchaseReturnTotal(r),0)
     - payments.filter(p=>p.partyId===id&&p.direction==='out').reduce((n,p)=>n+p.amount,0);
+}
+/** Cashbook view including cash-settled returns. Due-settled returns change party balance only. */
+export function calculateLedgerCashbook(data:{cashEntries:CashEntry[];saleReturns:SaleReturn[];purchaseReturns:PurchaseReturn[]}):{moneyIn:number;moneyOut:number;balance:number} {
+  const automatic:CashEntry[] = [
+    ...data.saleReturns.filter(r=>r.settlement==='cash').map(r=>({id:'sale-return:'+r.id,amount:calculateSaleReturnTotal(r),direction:'out' as const,date:r.date,source:'বিক্রয় রিটার্ন নগদ ফেরত',sourceId:r.id})),
+    ...data.purchaseReturns.filter(r=>r.settlement==='cash').map(r=>({id:'purchase-return:'+r.id,amount:calculatePurchaseReturnTotal(r),direction:'in' as const,date:r.date,source:'ক্রয় রিটার্ন নগদ গ্রহণ',sourceId:r.id}))
+  ];
+  return calculateCashbook([...data.cashEntries,...automatic]);
 }
 export function calculateCashbook(entries:CashEntry[]):{moneyIn:number;moneyOut:number;balance:number} {
   unique(entries,'cashbook');
